@@ -1,5 +1,250 @@
+# =================================================
+# JOBLY - Full App - Professional Global - v1.0.0
+# Package: com.jobly.app
+# Build in: Ktab
+# =================================================
+
 app:
   name: Jobly
   package: com.jobly.app
   version: 1.0.0
   build: 1
+  tagline: "Find Jobs Near You"
+  description: "Jobly - Find real jobs near you by neighborhood. Send ATS CV to companies in Europe, UK, USA, Morocco & Gulf."
+  languages: [ar, en, fr, es, de]
+  default_language: ar
+  theme:
+    primary: "#0F172A"
+    accent: "#22C55E"
+    background: "#FFFFFF"
+    font: "Cairo"
+
+# =================================================
+# BUILD - KTAB
+# =================================================
+build:
+  platform: ktab
+  output: AAB
+  min_sdk: 24
+  target_sdk: 36
+  signing: v2_v3
+  marketing_auto: true
+  screenshots_auto: true
+  description_auto: true
+
+# =================================================
+# GITHUB
+# =================================================
+github:
+  repo: Jobly
+  branch: main
+
+# =================================================
+# FIREBASE - Auth + Storage
+# =================================================
+firebase:
+  project: Jobly
+  auth:
+    provider: google_sign_in
+    enabled: true
+  firestore:
+    enabled: true
+    collections: [users, jobs, applications, cvs]
+  storage:
+    enabled: true
+  user_fields:
+    - full_name
+    - country
+    - country_flag
+    - email
+    - whatsapp_number
+    - job_category
+    - target_country
+    - target_neighborhood
+    - cv_file
+
+# =================================================
+# SCREENS - شاشات التطبيق كاملين
+# =================================================
+screens:
+  splash:
+    type: splash
+    logo: assets/logo.png
+    duration: 2s
+    next: login
+
+  login:
+    type: login
+    method: google_sign_in
+    button_text: "Sign in with Google"
+    after_login: home
+    fields:
+      - full_name
+      - country
+      - country_flag
+      - email
+      - whatsapp_number
+
+  home:
+    type: home
+    title: "Jobly"
+    widgets:
+      - search_bar
+      - geo_filter
+      - jobs_radar
+      - categories
+    categories:
+      - driver
+      - cook
+      - nurse
+      - engineer
+      - construction
+      - hotel
+      - programmer
+      - accountant
+      - waiter
+      - mechanic
+
+  geo_filter:
+    type: filter
+    enabled: true
+    provider: google_maps
+    search_by: [country, city, neighborhood]
+    supported_countries: [EU, UK, USA, Morocco, Gulf]
+    cities: [London, Berlin, Paris, Madrid, Casablanca, Marrakech, Dubai, Riyadh, New_York]
+    ttl_hours: 72
+    cache_enabled: true
+    check_interval_hours: 6
+    auto_delete_expired: true
+
+  job_details:
+    type: details
+    show:
+      - job_title
+      - company_name
+      - neighborhood
+      - price_per_hour
+      - company_email
+      - company_phone
+      - apply_button
+      - save_button
+    apply_action:
+      - open_cv
+      - send_cv
+
+  cv_builder:
+    type: cv_ats
+    enabled: true
+    export_formats: [PDF, Word]
+    template: clean_no_design
+    ats_compatible: true
+    fields:
+      - full_name
+      - email
+      - whatsapp
+      - experience
+      - skills
+      - target_job
+    on_complete: save_to_firebase
+
+  quick_profile:
+    type: profile
+    enabled: true
+    save_application: true
+    track_companies: true
+    status: [sent, read, replied, no_reply]
+
+  settings:
+    type: settings
+    options:
+      - language
+      - notifications
+      - logout
+
+# =================================================
+# JOBS RADAR - Available Today + Price
+# =================================================
+jobs_radar:
+  enabled: true
+  show_today_only: true
+  show_price: true
+  show_company_email: true
+  show_company_phone: true
+
+# =================================================
+# ADS - AppLovin MAX
+# =================================================
+ads:
+  provider: applovin_max
+  enabled: true
+  sdk_key: "YOUR_APPLOVIN_SDK_KEY"
+  rules:
+    1_ad: 1_offer_open
+    3_ads: 1_cv_export
+    10_ads: 5_companies_send
+  placement: [between_search_results, before_extra_offer_details]
+  light_mode: true
+
+# =================================================
+# PAYMENTS - Paddle + Karim
+# Currency: EUR for all
+# =================================================
+payments:
+  currency: EUR
+  providers: [paddle]
+  payout:
+    provider: karim
+    mode: automatic_to_bank
+  packs:
+    free:
+      price: 0
+      features: [neighborhood_search, light_ads, 1_ad_1_offer]
+    starter_weekly:
+      price: 4.99
+      currency: EUR
+      features: [1_neighborhood, instant_alerts, cv_export_ats, simple_tracking]
+    pro_monthly:
+      price: 9.99
+      currency: EUR
+      features: [unlimited_neighborhoods, unlimited_cv_export, unlimited_save, full_tracking]
+    pack_5_companies:
+      price: 10.00
+      currency: EUR
+      send_to: 5_companies
+    pack_10_companies:
+      price: 18.00
+      currency: EUR
+      send_to: 10_companies
+
+# =================================================
+# NAVIGATION - التنقل
+# =================================================
+navigation:
+  bottom_bar:
+    - home
+    - search
+    - cv_builder
+    - profile
+  routes:
+    login: /login
+    home: /home
+    job_details: /job_details
+    cv_builder: /cv
+    profile: /profile
+
+# =================================================
+# LEGAL
+# =================================================
+legal:
+  disclaimer: "Jobly guarantees sending CV to real companies, not guaranteeing job reply. Companies reply via Email / WhatsApp."
+  privacy_policy: true
+  terms: true
+
+# =================================================
+# PUBLISH
+# =================================================
+publish:
+  stores: [samsung_galaxy_store, aptoide, uptodown, huawei_appgallery, google_play_closed_test]
+  closed_test:
+    testers: 12
+    days: 14
