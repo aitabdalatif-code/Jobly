@@ -197,6 +197,7 @@ jobs:
           import json
           import os
           import re
+          import textwrap
           import yaml
 
           cfg = yaml.safe_load(os.environ["APP_CONFIG"])
@@ -217,10 +218,11 @@ jobs:
           android_ad_unit = rewarded.get("android_ad_unit_id", "") or ""
           ios_ad_unit = rewarded.get("ios_ad_unit_id", "") or ""
 
-          pubspec = f"""name: quickresume
+          pubspec_template = textwrap.dedent("""\
+          name: quickresume
           description: QuickResume European Resume Builder
           publish_to: "none"
-          version: {version}+1
+          version: __VERSION__+1
 
           environment:
             sdk: ">=3.3.0 <4.0.0"
@@ -236,15 +238,19 @@ jobs:
 
           flutter:
             uses-material-design: true
-          """
+          """)
           with open("pubspec.yaml", "w", encoding="utf-8") as f:
-              f.write("\n".join(line[10:] if line.startswith("          ") else line for line in pubspec.splitlines()) + "\n")
+              f.write(pubspec_template.replace("__VERSION__", version))
 
           for gradle_path in ["android/app/build.gradle", "android/app/build.gradle.kts"]:
               if os.path.exists(gradle_path):
                   with open(gradle_path, "r", encoding="utf-8") as f:
                       content = f.read()
-                  content = content.replace("com.quickresume.quickresume", package_name)
+                  content = re.sub(
+                      r'(applicationId\s*=?\s*["\'])[^"\']+(["\'])',
+                      r"\g<1>" + package_name + r"\g<2>",
+                      content,
+                  )
                   content = re.sub(r"minSdk\s*=\s*flutter\.minSdkVersion", "minSdk = 23", content)
                   content = re.sub(r"minSdkVersion\s+flutter\.minSdkVersion", "minSdkVersion 23", content)
                   content = re.sub(r"minSdk\s*=\s*\d+", "minSdk = 23", content)
@@ -256,7 +262,7 @@ jobs:
           if os.path.exists(manifest_path):
               with open(manifest_path, "r", encoding="utf-8") as f:
                   manifest = f.read()
-              manifest = re.sub(r'android:label="[^"]*"', f'android:label="{app_name}"', manifest)
+              manifest = re.sub(r'android:label="[^"]*"', 'android:label="' + app_name + '"', manifest)
               permissions = (
                   '    <uses-permission android:name="android.permission.INTERNET"/>\n'
                   '    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>\n'
@@ -282,7 +288,12 @@ jobs:
           if os.path.exists(podfile_path):
               with open(podfile_path, "r", encoding="utf-8") as f:
                   podfile = f.read()
-              podfile = re.sub(r"^\s*" + chr(35) + r"\s*platform\s*:ios.*", "platform :ios, '13.0'", podfile, flags=re.MULTILINE)
+              podfile = re.sub(
+                  r"^\s*" + chr(35) + r"\s*platform\s*:ios.*",
+                  "platform :ios, '13.0'",
+                  podfile,
+                  flags=re.MULTILINE,
+              )
               with open(podfile_path, "w", encoding="utf-8") as f:
                   f.write(podfile)
 
@@ -292,7 +303,7 @@ jobs:
                   plist = f.read()
               plist = re.sub(
                   r"(<key>CFBundleDisplayName</key>\s*<string>)[^<]*(</string>)",
-                  rf"\g<1>{app_name}\g<2>",
+                  r"\g<1>" + app_name + r"\g<2>",
                   plist,
               )
               extra_keys = (
@@ -308,7 +319,8 @@ jobs:
               with open(plist_path, "w", encoding="utf-8") as f:
                   f.write(plist)
 
-          dart_code = f'''import 'dart:async';
+          dart_template = textwrap.dedent('''\
+          import 'dart:async';
           import 'dart:convert';
           import 'dart:io';
           import 'dart:math';
@@ -321,35 +333,35 @@ jobs:
           import 'package:printing/printing.dart';
           import 'package:shared_preferences/shared_preferences.dart';
 
-          class AppConfig {{
-            static const String appName = {json.dumps(app_name)};
-            static const String packageName = {json.dumps(package_name)};
-            static const String version = {json.dumps(version)};
-            static const String publisherName = {json.dumps(publisher_name)};
-            static const String publisherEmail = {json.dumps(publisher_email)};
-            static const Color primaryColor = Color(0xFF{primary_hex});
-            static const Color secondaryColor = Color(0xFF{secondary_hex});
-            static const Color backgroundColor = Color(0xFF{background_hex});
-            static const Color textColor = Color(0xFF{text_hex});
-            static const int adTimerSeconds = {timer_seconds};
-            static const String sdkKey = {json.dumps(sdk_key)};
-            static const String androidRewardedAdUnitId = {json.dumps(android_ad_unit)};
-            static const String iosRewardedAdUnitId = {json.dumps(ios_ad_unit)};
-          }}
+          class AppConfig {
+            static const String appName = __APP_NAME__;
+            static const String packageName = __PACKAGE_NAME__;
+            static const String version = __VERSION__;
+            static const String publisherName = __PUBLISHER_NAME__;
+            static const String publisherEmail = __PUBLISHER_EMAIL__;
+            static const Color primaryColor = Color(0xFF__PRIMARY_HEX__);
+            static const Color secondaryColor = Color(0xFF__SECONDARY_HEX__);
+            static const Color backgroundColor = Color(0xFF__BACKGROUND_HEX__);
+            static const Color textColor = Color(0xFF__TEXT_HEX__);
+            static const int adTimerSeconds = __AD_TIMER_SECONDS__;
+            static const String sdkKey = __SDK_KEY__;
+            static const String androidRewardedAdUnitId = __ANDROID_AD_UNIT_ID__;
+            static const String iosRewardedAdUnitId = __IOS_AD_UNIT_ID__;
+          }
 
-          class AppStrings {{
+          class AppStrings {
             static const List<String> supportedCodes = ['en_GB', 'fr', 'de', 'es', 'it'];
 
-            static const Map<String, String> languageNames = {{
+            static const Map<String, String> languageNames = {
               'en_GB': 'English (UK)',
               'fr': 'French',
               'de': 'German',
               'es': 'Spanish',
               'it': 'Italian',
-            }};
+            };
 
-            static const Map<String, Map<String, String>> _values = {{
-              'en_GB': {{
+            static const Map<String, Map<String, String>> _values = {
+              'en_GB': {
                 'appTitle': 'QuickResume',
                 'homeSubtitle': 'Create a professional European Resume in 2 minutes - Fast Resume',
                 'createMyResume': 'Create My Resume',
@@ -396,8 +408,8 @@ jobs:
                 'remove': 'Remove',
                 'aboutBody': 'QuickResume v1.0.0\\nPublisher: QuickResume\\nContact: support@quickresume.app\\n\\nCreate a clean European Resume directly on your device with no account required.',
                 'privacyBody': 'QuickResume stores your Resume details and profile photo locally on your device. Your personal information is not uploaded to any developer server. Rewarded ads are provided through AppLovin MAX. For questions, contact support@quickresume.app.',
-              }},
-              'fr': {{
+              },
+              'fr': {
                 'appTitle': 'QuickResume',
                 'homeSubtitle': 'Créez un Resume européen professionnel en 2 minutes - Resume rapide',
                 'createMyResume': 'Créer mon Resume',
@@ -444,8 +456,8 @@ jobs:
                 'remove': 'Retirer',
                 'aboutBody': 'QuickResume v1.0.0\\nÉditeur : QuickResume\\nContact : support@quickresume.app\\n\\nCréez un Resume européen propre directement sur votre appareil sans inscription.',
                 'privacyBody': 'QuickResume enregistre vos données de Resume et votre photo localement sur votre appareil. Aucune donnée personnelle n est envoyée à nos serveurs. Les annonces récompensées utilisent AppLovin MAX. Contact : support@quickresume.app.',
-              }},
-              'de': {{
+              },
+              'de': {
                 'appTitle': 'QuickResume',
                 'homeSubtitle': 'Erstellen Sie in 2 Minuten einen professionellen europäischen Resume - Schneller Resume',
                 'createMyResume': 'Meinen Resume erstellen',
@@ -492,8 +504,8 @@ jobs:
                 'remove': 'Entfernen',
                 'aboutBody': 'QuickResume v1.0.0\\nHerausgeber: QuickResume\\nKontakt: support@quickresume.app\\n\\nErstellen Sie ohne Anmeldung einen professionellen europäischen Resume direkt auf Ihrem Gerät.',
                 'privacyBody': 'QuickResume speichert Ihre Resume-Daten und Ihr Foto ausschließlich lokal auf Ihrem Gerät. Prämierte Anzeigen werden über AppLovin MAX bereitgestellt. Kontakt: support@quickresume.app.',
-              }},
-              'es': {{
+              },
+              'es': {
                 'appTitle': 'QuickResume',
                 'homeSubtitle': 'Crea un Resume europeo profesional en 2 minutos - Resume rápido',
                 'createMyResume': 'Crear mi Resume',
@@ -540,8 +552,8 @@ jobs:
                 'remove': 'Quitar',
                 'aboutBody': 'QuickResume v1.0.0\\nEditor: QuickResume\\nContacto: support@quickresume.app\\n\\nCrea un Resume europeo profesional directamente en tu dispositivo sin necesidad de registro.',
                 'privacyBody': 'QuickResume guarda tus datos y tu foto localmente en tu dispositivo. Los anuncios con recompensa se gestionan mediante AppLovin MAX. Contacto: support@quickresume.app.',
-              }},
-              'it': {{
+              },
+              'it': {
                 'appTitle': 'QuickResume',
                 'homeSubtitle': 'Crea un Resume europeo professionale in 2 minuti - Resume veloce',
                 'createMyResume': 'Crea il mio Resume',
@@ -588,33 +600,33 @@ jobs:
                 'remove': 'Rimuovi',
                 'aboutBody': 'QuickResume v1.0.0\\nEditore: QuickResume\\nContatto: support@quickresume.app\\n\\nCrea un Resume europeo professionale direttamente sul tuo dispositivo senza registrazione.',
                 'privacyBody': 'QuickResume salva i dati del tuo Resume e la foto localmente sul tuo dispositivo. Gli annunci con premio sono forniti tramite AppLovin MAX. Contatto: support@quickresume.app.',
-              }},
-            }};
+              },
+            };
 
-            static Map<String, String> of(String code) {{
+            static Map<String, String> of(String code) {
               return _values[code] ?? _values['en_GB']!;
-            }}
-          }}
+            }
+          }
 
-          class WorkExperienceItem {{
+          class WorkExperienceItem {
             String company;
             String role;
             String dates;
             String description;
 
-            WorkExperienceItem({{
+            WorkExperienceItem({
               this.company = '',
               this.role = '',
               this.dates = '',
               this.description = '',
-            }});
+            });
 
-            Map<String, dynamic> toJson() => {{
+            Map<String, dynamic> toJson() => {
                   'company': company,
                   'role': role,
                   'dates': dates,
                   'description': description,
-                }};
+                };
 
             factory WorkExperienceItem.fromJson(Map<String, dynamic> json) =>
                 WorkExperienceItem(
@@ -623,24 +635,24 @@ jobs:
                   dates: (json['dates'] ?? '') as String,
                   description: (json['description'] ?? '') as String,
                 );
-          }}
+          }
 
-          class EducationItem {{
+          class EducationItem {
             String school;
             String degree;
             String dates;
 
-            EducationItem({{
+            EducationItem({
               this.school = '',
               this.degree = '',
               this.dates = '',
-            }});
+            });
 
-            Map<String, dynamic> toJson() => {{
+            Map<String, dynamic> toJson() => {
                   'school': school,
                   'degree': degree,
                   'dates': dates,
-                }};
+                };
 
             factory EducationItem.fromJson(Map<String, dynamic> json) =>
                 EducationItem(
@@ -648,9 +660,9 @@ jobs:
                   degree: (json['degree'] ?? '') as String,
                   dates: (json['dates'] ?? '') as String,
                 );
-          }}
+          }
 
-          class ResumeData {{
+          class ResumeData {
             String id;
             String? photoBase64;
             String fullName;
@@ -665,7 +677,7 @@ jobs:
             bool unlocked;
             String updatedAt;
 
-            ResumeData({{
+            ResumeData({
               required this.id,
               this.photoBase64,
               this.fullName = '',
@@ -679,10 +691,10 @@ jobs:
               this.skills = '',
               this.unlocked = false,
               this.updatedAt = '',
-            }})  : workExperiences = workExperiences ?? [WorkExperienceItem()],
+            })  : workExperiences = workExperiences ?? [WorkExperienceItem()],
                   educations = educations ?? [EducationItem()];
 
-            Map<String, dynamic> toJson() => {{
+            Map<String, dynamic> toJson() => {
                   'id': id,
                   'photoBase64': photoBase64,
                   'fullName': fullName,
@@ -696,7 +708,7 @@ jobs:
                   'skills': skills,
                   'unlocked': unlocked,
                   'updatedAt': updatedAt,
-                }};
+                };
 
             factory ResumeData.fromJson(Map<String, dynamic> json) => ResumeData(
                   id: (json['id'] ?? '') as String,
@@ -719,94 +731,94 @@ jobs:
                   unlocked: (json['unlocked'] ?? false) as bool,
                   updatedAt: (json['updatedAt'] ?? '') as String,
                 );
-          }}
+          }
 
-          class ResumeRepository {{
+          class ResumeRepository {
             static const String _resumesKey = 'quickresume_saved_resumes';
             static const String _languageKey = 'quickresume_language';
 
-            static String loadLanguage(SharedPreferences prefs) {{
+            static String loadLanguage(SharedPreferences prefs) {
               final saved = prefs.getString(_languageKey);
-              if (saved != null && AppStrings.supportedCodes.contains(saved)) {{
+              if (saved != null && AppStrings.supportedCodes.contains(saved)) {
                 return saved;
-              }}
+              }
               return 'en_GB';
-            }}
+            }
 
             static Future<void> saveLanguage(
-                SharedPreferences prefs, String code) async {{
+                SharedPreferences prefs, String code) async {
               await prefs.setString(_languageKey, code);
-            }}
+            }
 
-            static List<ResumeData> loadResumes(SharedPreferences prefs) {{
+            static List<ResumeData> loadResumes(SharedPreferences prefs) {
               final raw = prefs.getString(_resumesKey);
               if (raw == null || raw.isEmpty) return [];
               final decoded = jsonDecode(raw) as List<dynamic>;
               return decoded
                   .map((e) => ResumeData.fromJson(Map<String, dynamic>.from(e as Map)))
                   .toList();
-            }}
+            }
 
             static Future<void> saveResume(
-                SharedPreferences prefs, ResumeData resume) async {{
+                SharedPreferences prefs, ResumeData resume) async {
               final list = loadResumes(prefs);
               resume.updatedAt = DateTime.now().toIso8601String();
               final idx = list.indexWhere((item) => item.id == resume.id);
-              if (idx >= 0) {{
+              if (idx >= 0) {
                 list[idx] = resume;
-              }} else {{
+              } else {
                 list.insert(0, resume);
-              }}
+              }
               await prefs.setString(
                 _resumesKey,
                 jsonEncode(list.map((e) => e.toJson()).toList()),
               );
-            }}
+            }
 
             static Future<void> deleteResume(
-                SharedPreferences prefs, String id) async {{
+                SharedPreferences prefs, String id) async {
               final list = loadResumes(prefs);
               list.removeWhere((item) => item.id == id);
               await prefs.setString(
                 _resumesKey,
                 jsonEncode(list.map((e) => e.toJson()).toList()),
               );
-            }}
-          }}
+            }
+          }
 
-          Future<void> main() async {{
+          Future<void> main() async {
             WidgetsFlutterBinding.ensureInitialized();
             final prefs = await SharedPreferences.getInstance();
             runApp(QuickResumeApp(prefs: prefs));
-          }}
+          }
 
-          class QuickResumeApp extends StatefulWidget {{
+          class QuickResumeApp extends StatefulWidget {
             final SharedPreferences prefs;
 
-            const QuickResumeApp({{super.key, required this.prefs}});
+            const QuickResumeApp({super.key, required this.prefs});
 
             @override
             State<QuickResumeApp> createState() => _QuickResumeAppState();
-          }}
+          }
 
-          class _QuickResumeAppState extends State<QuickResumeApp> {{
+          class _QuickResumeAppState extends State<QuickResumeApp> {
             late String _languageCode;
 
             @override
-            void initState() {{
+            void initState() {
               super.initState();
               _languageCode = ResumeRepository.loadLanguage(widget.prefs);
-            }}
+            }
 
-            Future<void> _changeLanguage(String newCode) async {{
+            Future<void> _changeLanguage(String newCode) async {
               await ResumeRepository.saveLanguage(widget.prefs, newCode);
-              setState(() {{
+              setState(() {
                 _languageCode = newCode;
-              }});
-            }}
+              });
+            }
 
             @override
-            Widget build(BuildContext context) {{
+            Widget build(BuildContext context) {
               return MaterialApp(
                 debugShowCheckedModeBanner: false,
                 title: AppConfig.appName,
@@ -855,23 +867,23 @@ jobs:
                   onLanguageChanged: _changeLanguage,
                 ),
               );
-            }}
-          }}
+            }
+          }
 
-          class HomeScreen extends StatelessWidget {{
+          class HomeScreen extends StatelessWidget {
             final SharedPreferences prefs;
             final String languageCode;
             final Future<void> Function(String) onLanguageChanged;
 
-            const HomeScreen({{
+            const HomeScreen({
               super.key,
               required this.prefs,
               required this.languageCode,
               required this.onLanguageChanged,
-            }});
+            });
 
             @override
-            Widget build(BuildContext context) {{
+            Widget build(BuildContext context) {
               final s = AppStrings.of(languageCode);
               return Scaffold(
                 appBar: AppBar(
@@ -882,7 +894,7 @@ jobs:
                   actions: [
                     IconButton(
                       icon: const Icon(Icons.settings_outlined),
-                      onPressed: () {{
+                      onPressed: () {
                         Navigator.of(context).push(
                           MaterialPageRoute(
                             builder: (_) => SettingsScreen(
@@ -891,7 +903,7 @@ jobs:
                             ),
                           ),
                         );
-                      }},
+                      },
                     ),
                   ],
                 ),
@@ -962,7 +974,7 @@ jobs:
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            onPressed: () {{
+                            onPressed: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute(
                                   builder: (_) => ResumeFormScreen(
@@ -971,7 +983,7 @@ jobs:
                                   ),
                                 ),
                               );
-                            }},
+                            },
                             child: Text(s['createMyResume']!),
                           ),
                         ),
@@ -993,7 +1005,7 @@ jobs:
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
-                            onPressed: () {{
+                            onPressed: () {
                               Navigator.of(context).push(
                                 MaterialPageRoute(
                                   builder: (_) => MyResumesScreen(
@@ -1002,7 +1014,7 @@ jobs:
                                   ),
                                 ),
                               );
-                            }},
+                            },
                             child: Text(s['myResumes']!),
                           ),
                         ),
@@ -1012,40 +1024,40 @@ jobs:
                   ),
                 ),
               );
-            }}
-          }}
+            }
+          }
 
-          class MyResumesScreen extends StatefulWidget {{
+          class MyResumesScreen extends StatefulWidget {
             final SharedPreferences prefs;
             final String languageCode;
 
-            const MyResumesScreen({{
+            const MyResumesScreen({
               super.key,
               required this.prefs,
               required this.languageCode,
-            }});
+            });
 
             @override
             State<MyResumesScreen> createState() => _MyResumesScreenState();
-          }}
+          }
 
-          class _MyResumesScreenState extends State<MyResumesScreen> {{
+          class _MyResumesScreenState extends State<MyResumesScreen> {
             late List<ResumeData> _resumes;
 
             @override
-            void initState() {{
+            void initState() {
               super.initState();
               _resumes = ResumeRepository.loadResumes(widget.prefs);
-            }}
+            }
 
-            void _reload() {{
-              setState(() {{
+            void _reload() {
+              setState(() {
                 _resumes = ResumeRepository.loadResumes(widget.prefs);
-              }});
-            }}
+              });
+            }
 
             @override
-            Widget build(BuildContext context) {{
+            Widget build(BuildContext context) {
               final s = AppStrings.of(widget.languageCode);
               return Scaffold(
                 appBar: AppBar(title: Text(s['myResumes']!)),
@@ -1072,7 +1084,7 @@ jobs:
                                   backgroundColor: AppConfig.secondaryColor,
                                   foregroundColor: Colors.white,
                                 ),
-                                onPressed: () async {{
+                                onPressed: () async {
                                   await Navigator.of(context).push(
                                     MaterialPageRoute(
                                       builder: (_) => ResumeFormScreen(
@@ -1082,7 +1094,7 @@ jobs:
                                     ),
                                   );
                                   _reload();
-                                }},
+                                },
                                 child: Text(s['createMyResume']!),
                               ),
                             ],
@@ -1093,13 +1105,13 @@ jobs:
                         padding: const EdgeInsets.all(16),
                         itemCount: _resumes.length,
                         separatorBuilder: (_, __) => const SizedBox(height: 12),
-                        itemBuilder: (context, index) {{
+                        itemBuilder: (context, index) {
                           final resume = _resumes[index];
                           Uint8List? photoBytes;
                           if (resume.photoBase64 != null &&
-                              resume.photoBase64!.isNotEmpty) {{
+                              resume.photoBase64!.isNotEmpty) {
                             photoBytes = base64Decode(resume.photoBase64!);
-                          }}
+                          }
                           return Container(
                             decoration: BoxDecoration(
                               color: Colors.white,
@@ -1129,8 +1141,8 @@ jobs:
                               ),
                               subtitle: Text(resume.jobTitle),
                               trailing: PopupMenuButton<String>(
-                                onSelected: (action) async {{
-                                  if (action == 'preview') {{
+                                onSelected: (action) async {
+                                  if (action == 'preview') {
                                     await Navigator.of(context).push(
                                       MaterialPageRoute(
                                         builder: (_) => resume.unlocked
@@ -1146,7 +1158,7 @@ jobs:
                                       ),
                                     );
                                     _reload();
-                                  }} else if (action == 'edit') {{
+                                  } else if (action == 'edit') {
                                     await Navigator.of(context).push(
                                       MaterialPageRoute(
                                         builder: (_) => ResumeFormScreen(
@@ -1157,14 +1169,14 @@ jobs:
                                       ),
                                     );
                                     _reload();
-                                  }} else if (action == 'delete') {{
+                                  } else if (action == 'delete') {
                                     await ResumeRepository.deleteResume(
                                       widget.prefs,
                                       resume.id,
                                     );
                                     _reload();
-                                  }}
-                                }},
+                                  }
+                                },
                                 itemBuilder: (_) => [
                                   PopupMenuItem(
                                     value: 'preview',
@@ -1180,7 +1192,7 @@ jobs:
                                   ),
                                 ],
                               ),
-                              onTap: () async {{
+                              onTap: () async {
                                 await Navigator.of(context).push(
                                   MaterialPageRoute(
                                     builder: (_) => resume.unlocked
@@ -1196,16 +1208,16 @@ jobs:
                                   ),
                                 );
                                 _reload();
-                              }},
+                              },
                             ),
                           );
-                        }},
+                        },
                       ),
               );
-            }}
-          }}
+            }
+          }
 
-          class _WorkControllers {{
+          class _WorkControllers {
             final TextEditingController company;
             final TextEditingController role;
             final TextEditingController dates;
@@ -1224,15 +1236,15 @@ jobs:
                   description: description.text.trim(),
                 );
 
-            void dispose() {{
+            void dispose() {
               company.dispose();
               role.dispose();
               dates.dispose();
               description.dispose();
-            }}
-          }}
+            }
+          }
 
-          class _EduControllers {{
+          class _EduControllers {
             final TextEditingController school;
             final TextEditingController degree;
             final TextEditingController dates;
@@ -1248,30 +1260,30 @@ jobs:
                   dates: dates.text.trim(),
                 );
 
-            void dispose() {{
+            void dispose() {
               school.dispose();
               degree.dispose();
               dates.dispose();
-            }}
-          }}
+            }
+          }
 
-          class ResumeFormScreen extends StatefulWidget {{
+          class ResumeFormScreen extends StatefulWidget {
             final SharedPreferences prefs;
             final String languageCode;
             final ResumeData? existingResume;
 
-            const ResumeFormScreen({{
+            const ResumeFormScreen({
               super.key,
               required this.prefs,
               required this.languageCode,
               this.existingResume,
-            }});
+            });
 
             @override
             State<ResumeFormScreen> createState() => _ResumeFormScreenState();
-          }}
+          }
 
-          class _ResumeFormScreenState extends State<ResumeFormScreen> {{
+          class _ResumeFormScreenState extends State<ResumeFormScreen> {
             final ImagePicker _picker = ImagePicker();
             late String _resumeId;
             String? _photoBase64;
@@ -1289,11 +1301,14 @@ jobs:
             final List<_EduControllers> _eduList = [];
 
             @override
-            void initState() {{
+            void initState() {
               super.initState();
               final existing = widget.existingResume;
               _resumeId = existing?.id ??
-                  'res_${{DateTime.now().millisecondsSinceEpoch}}_${{Random().nextInt(9999)}}';
+                  'res_' +
+                      DateTime.now().millisecondsSinceEpoch.toString() +
+                      '_' +
+                      Random().nextInt(9999).toString();
               _photoBase64 = existing?.photoBase64;
               _alreadyUnlocked = existing?.unlocked ?? false;
 
@@ -1310,17 +1325,17 @@ jobs:
               _skillsController = TextEditingController(text: existing?.skills ?? '');
 
               final works = existing?.workExperiences ?? [WorkExperienceItem()];
-              for (final w in works) {{
+              for (final w in works) {
                 _workList.add(_WorkControllers(w));
-              }}
+              }
               final edus = existing?.educations ?? [EducationItem()];
-              for (final e in edus) {{
+              for (final e in edus) {
                 _eduList.add(_EduControllers(e));
-              }}
-            }}
+              }
+            }
 
             @override
-            void dispose() {{
+            void dispose() {
               _fullNameController.dispose();
               _jobTitleController.dispose();
               _emailController.dispose();
@@ -1328,16 +1343,16 @@ jobs:
               _addressController.dispose();
               _statementController.dispose();
               _skillsController.dispose();
-              for (final w in _workList) {{
+              for (final w in _workList) {
                 w.dispose();
-              }}
-              for (final e in _eduList) {{
+              }
+              for (final e in _eduList) {
                 e.dispose();
-              }}
+              }
               super.dispose();
-            }}
+            }
 
-            Future<void> _pickPhoto() async {{
+            Future<void> _pickPhoto() async {
               final XFile? file = await _picker.pickImage(
                 source: ImageSource.gallery,
                 maxWidth: 800,
@@ -1346,20 +1361,20 @@ jobs:
               );
               if (file == null) return;
               final bytes = await file.readAsBytes();
-              setState(() {{
+              setState(() {
                 _photoBase64 = base64Encode(bytes);
-              }});
-            }}
+              });
+            }
 
-            Future<void> _submit() async {{
+            Future<void> _submit() async {
               final s = AppStrings.of(widget.languageCode);
               if (_fullNameController.text.trim().isEmpty ||
-                  _jobTitleController.text.trim().isEmpty) {{
+                  _jobTitleController.text.trim().isEmpty) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(content: Text(s['requiredField']!)),
                 );
                 return;
-              }}
+              }
 
               final resume = ResumeData(
                 id: _resumeId,
@@ -1393,15 +1408,15 @@ jobs:
                         ),
                 ),
               );
-            }}
+            }
 
             @override
-            Widget build(BuildContext context) {{
+            Widget build(BuildContext context) {
               final s = AppStrings.of(widget.languageCode);
               Uint8List? photoBytes;
-              if (_photoBase64 != null && _photoBase64!.isNotEmpty) {{
+              if (_photoBase64 != null && _photoBase64!.isNotEmpty) {
                 photoBytes = base64Decode(_photoBase64!);
-              }}
+              }
 
               return Scaffold(
                 appBar: AppBar(title: Text(s['createMyResume']!)),
@@ -1496,12 +1511,12 @@ jobs:
                                 Align(
                                   alignment: Alignment.centerRight,
                                   child: TextButton(
-                                    onPressed: () {{
-                                      setState(() {{
+                                    onPressed: () {
+                                      setState(() {
                                         final removed = _workList.removeAt(i);
                                         removed.dispose();
-                                      }});
-                                    }},
+                                      });
+                                    },
                                     child: Text(s['remove']!),
                                   ),
                                 ),
@@ -1512,11 +1527,11 @@ jobs:
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(
-                          onPressed: () {{
-                            setState(() {{
+                          onPressed: () {
+                            setState(() {
                               _workList.add(_WorkControllers(WorkExperienceItem()));
-                            }});
-                          }},
+                            });
+                          },
                           icon: const Icon(Icons.add),
                           label: Text(s['addExperience']!),
                         ),
@@ -1544,12 +1559,12 @@ jobs:
                                 Align(
                                   alignment: Alignment.centerRight,
                                   child: TextButton(
-                                    onPressed: () {{
-                                      setState(() {{
+                                    onPressed: () {
+                                      setState(() {
                                         final removed = _eduList.removeAt(i);
                                         removed.dispose();
-                                      }});
-                                    }},
+                                      });
+                                    },
                                     child: Text(s['remove']!),
                                   ),
                                 ),
@@ -1560,11 +1575,11 @@ jobs:
                       Align(
                         alignment: Alignment.centerLeft,
                         child: TextButton.icon(
-                          onPressed: () {{
-                            setState(() {{
+                          onPressed: () {
+                            setState(() {
                               _eduList.add(_EduControllers(EducationItem()));
-                            }});
-                          }},
+                            });
+                          },
                           icon: const Icon(Icons.add),
                           label: Text(s['addEducation']!),
                         ),
@@ -1595,9 +1610,9 @@ jobs:
                   ),
                 ),
               );
-            }}
+            }
 
-            Widget _buildSectionTitle(String text) {{
+            Widget _buildSectionTitle(String text) {
               return Text(
                 text,
                 style: const TextStyle(
@@ -1606,40 +1621,40 @@ jobs:
                   color: AppConfig.primaryColor,
                 ),
               );
-            }}
+            }
 
             Widget _buildField(
               TextEditingController controller,
-              String label, {{
+              String label, {
               int maxLines = 1,
               TextInputType keyboardType = TextInputType.text,
-            }}) {{
+            }) {
               return TextField(
                 controller: controller,
                 maxLines: maxLines,
                 keyboardType: keyboardType,
                 decoration: InputDecoration(labelText: label),
               );
-            }}
-          }}
+            }
+          }
 
-          class RewardedUnlockScreen extends StatefulWidget {{
+          class RewardedUnlockScreen extends StatefulWidget {
             final SharedPreferences prefs;
             final ResumeData resume;
             final String languageCode;
 
-            const RewardedUnlockScreen({{
+            const RewardedUnlockScreen({
               super.key,
               required this.prefs,
               required this.resume,
               required this.languageCode,
-            }});
+            });
 
             @override
             State<RewardedUnlockScreen> createState() => _RewardedUnlockScreenState();
-          }}
+          }
 
-          class _RewardedUnlockScreenState extends State<RewardedUnlockScreen> {{
+          class _RewardedUnlockScreenState extends State<RewardedUnlockScreen> {
             bool _sdkInitialized = false;
             bool _adLoaded = false;
             bool _timerRunning = false;
@@ -1652,110 +1667,110 @@ jobs:
                 : AppConfig.iosRewardedAdUnitId;
 
             @override
-            void initState() {{
+            void initState() {
               super.initState();
               _initAppLovin();
-            }}
+            }
 
             @override
-            void dispose() {{
+            void dispose() {
               _countdownTimer?.cancel();
               super.dispose();
-            }}
+            }
 
-            Future<void> _initAppLovin() async {{
-              if (AppConfig.sdkKey.isEmpty || _adUnitId.isEmpty) {{
+            Future<void> _initAppLovin() async {
+              if (AppConfig.sdkKey.isEmpty || _adUnitId.isEmpty) {
                 return;
-              }}
-              try {{
+              }
+              try {
                 final configuration = await AppLovinMAX.initialize(AppConfig.sdkKey);
-                if (configuration != null && mounted) {{
+                if (configuration != null && mounted) {
                   _sdkInitialized = true;
                   AppLovinMAX.setRewardedAdListener(
                     RewardedAdListener(
-                      onAdLoadedCallback: (ad) {{
-                        if (mounted) {{
-                          setState(() {{
+                      onAdLoadedCallback: (ad) {
+                        if (mounted) {
+                          setState(() {
                             _adLoaded = true;
-                          }});
-                        }}
-                      }},
-                      onAdLoadFailedCallback: (adUnitId, error) {{
-                        if (mounted) {{
-                          setState(() {{
+                          });
+                        }
+                      },
+                      onAdLoadFailedCallback: (adUnitId, error) {
+                        if (mounted) {
+                          setState(() {
                             _adLoaded = false;
-                          }});
-                        }}
-                      }},
-                      onAdDisplayedCallback: (ad) {{}},
-                      onAdDisplayFailedCallback: (ad, error) {{
-                        if (mounted) {{
-                          setState(() {{
+                          });
+                        }
+                      },
+                      onAdDisplayedCallback: (ad) {},
+                      onAdDisplayFailedCallback: (ad, error) {
+                        if (mounted) {
+                          setState(() {
                             _adLoaded = false;
-                          }});
-                        }}
-                      }},
-                      onAdClickedCallback: (ad) {{}},
-                      onAdHiddenCallback: (ad) {{
+                          });
+                        }
+                      },
+                      onAdClickedCallback: (ad) {},
+                      onAdHiddenCallback: (ad) {
                         AppLovinMAX.loadRewardedAd(_adUnitId);
-                      }},
-                      onAdReceivedRewardCallback: (ad, reward) {{
-                        if (mounted && _remainingSeconds == 0) {{
-                          setState(() {{
+                      },
+                      onAdReceivedRewardCallback: (ad, reward) {
+                        if (mounted && _remainingSeconds == 0) {
+                          setState(() {
                             _canClaim = true;
-                          }});
-                        }}
-                      }},
+                          });
+                        }
+                      },
                     ),
                   );
                   AppLovinMAX.loadRewardedAd(_adUnitId);
-                }}
-              }} catch (_) {{}}
-            }}
+                }
+              } catch (_) {}
+            }
 
-            Future<void> _startRewardedAdFlow() async {{
+            Future<void> _startRewardedAdFlow() async {
               if (_timerRunning || _canClaim) return;
 
-              if (_sdkInitialized && _adUnitId.isNotEmpty) {{
-                try {{
+              if (_sdkInitialized && _adUnitId.isNotEmpty) {
+                try {
                   final isReady =
                       (await AppLovinMAX.isRewardedAdReady(_adUnitId)) ?? false;
-                  if (isReady) {{
+                  if (isReady) {
                     AppLovinMAX.showRewardedAd(_adUnitId);
-                  }} else if (_adLoaded) {{
+                  } else if (_adLoaded) {
                     AppLovinMAX.showRewardedAd(_adUnitId);
-                  }}
-                }} catch (_) {{}}
-              }}
+                  }
+                } catch (_) {}
+              }
 
-              setState(() {{
+              setState(() {
                 _timerRunning = true;
                 _remainingSeconds = AppConfig.adTimerSeconds;
-              }});
+              });
 
               _countdownTimer?.cancel();
               _countdownTimer =
-                  Timer.periodic(const Duration(seconds: 1), (timer) {{
-                if (!mounted) {{
+                  Timer.periodic(const Duration(seconds: 1), (timer) {
+                if (!mounted) {
                   timer.cancel();
                   return;
-                }}
-                if (_remainingSeconds <= 1) {{
+                }
+                if (_remainingSeconds <= 1) {
                   timer.cancel();
-                  setState(() {{
+                  setState(() {
                     _remainingSeconds = 0;
                     _timerRunning = false;
                     _canClaim = true;
-                  }});
-                }} else {{
-                  setState(() {{
+                  });
+                } else {
+                  setState(() {
                     _remainingSeconds -= 1;
-                  }});
-                }}
-              }});
-            }}
+                  });
+                }
+              });
+            }
 
-            Future<void> _claimResume() async {{
+            Future<void> _claimResume() async {
               widget.resume.unlocked = true;
               await ResumeRepository.saveResume(widget.prefs, widget.resume);
               if (!mounted) return;
@@ -1767,10 +1782,10 @@ jobs:
                   ),
                 ),
               );
-            }}
+            }
 
             @override
-            Widget build(BuildContext context) {{
+            Widget build(BuildContext context) {
               final s = AppStrings.of(widget.languageCode);
               final progress = 1 - (_remainingSeconds / AppConfig.adTimerSeconds);
 
@@ -1823,7 +1838,11 @@ jobs:
                                 ),
                                 const SizedBox(height: 12),
                                 Text(
-                                  '${{s['adTimerWaiting']!}}: $_remainingSeconds ${{s['secondsRemaining']!}}',
+                                  s['adTimerWaiting']! +
+                                      ': ' +
+                                      _remainingSeconds.toString() +
+                                      ' ' +
+                                      s['secondsRemaining']!,
                                   style: const TextStyle(
                                     fontWeight: FontWeight.w600,
                                     color: AppConfig.primaryColor,
@@ -1878,30 +1897,30 @@ jobs:
                   ),
                 ),
               );
-            }}
-          }}
+            }
+          }
 
-          class ResumePreviewScreen extends StatelessWidget {{
+          class ResumePreviewScreen extends StatelessWidget {
             final ResumeData resume;
             final String languageCode;
 
-            const ResumePreviewScreen({{
+            const ResumePreviewScreen({
               super.key,
               required this.resume,
               required this.languageCode,
-            }});
+            });
 
-            Future<Uint8List> _generatePdfBytes() async {{
+            Future<Uint8List> _generatePdfBytes() async {
               final s = AppStrings.of(languageCode);
               final pdf = pw.Document();
-              final navy = PdfColor.fromHex('#{primary_hex}');
-              final blue = PdfColor.fromHex('#{secondary_hex}');
-              final textDark = PdfColor.fromHex('#{text_hex}');
+              final navy = PdfColor.fromHex('#__PRIMARY_HEX__');
+              final blue = PdfColor.fromHex('#__SECONDARY_HEX__');
+              final textDark = PdfColor.fromHex('#__TEXT_HEX__');
 
               pw.MemoryImage? profileImage;
-              if (resume.photoBase64 != null && resume.photoBase64!.isNotEmpty) {{
+              if (resume.photoBase64 != null && resume.photoBase64!.isNotEmpty) {
                 profileImage = pw.MemoryImage(base64Decode(resume.photoBase64!));
-              }}
+              }
 
               pdf.addPage(
                 pw.MultiPage(
@@ -1993,7 +2012,8 @@ jobs:
                             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                             children: [
                               pw.Text(
-                                '${{w.role}}${{w.company.isNotEmpty ? " - ${{w.company}}" : ""}}',
+                                w.role +
+                                    (w.company.isNotEmpty ? ' - ' + w.company : ''),
                                 style: pw.TextStyle(
                                   fontWeight: pw.FontWeight.bold,
                                   fontSize: 11.5,
@@ -2034,7 +2054,8 @@ jobs:
                             mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
                             children: [
                               pw.Text(
-                                '${{e.degree}}${{e.school.isNotEmpty ? " - ${{e.school}}" : ""}}',
+                                e.degree +
+                                    (e.school.isNotEmpty ? ' - ' + e.school : ''),
                                 style: pw.TextStyle(
                                   fontWeight: pw.FontWeight.bold,
                                   fontSize: 11.5,
@@ -2080,13 +2101,13 @@ jobs:
               );
 
               return pdf.save();
-            }}
+            }
 
             pw.Widget _pdfSectionHeader(
               String title,
               PdfColor navy,
               PdfColor blue,
-            ) {{
+            ) {
               return pw.Column(
                 crossAxisAlignment: pw.CrossAxisAlignment.start,
                 children: [
@@ -2103,21 +2124,21 @@ jobs:
                   pw.SizedBox(height: 8),
                 ],
               );
-            }}
+            }
 
-            Future<void> _printPdf() async {{
+            Future<void> _printPdf() async {
               await Printing.layoutPdf(
                 onLayout: (PdfPageFormat format) async => _generatePdfBytes(),
               );
-            }}
+            }
 
             @override
-            Widget build(BuildContext context) {{
+            Widget build(BuildContext context) {
               final s = AppStrings.of(languageCode);
               Uint8List? photoBytes;
-              if (resume.photoBase64 != null && resume.photoBase64!.isNotEmpty) {{
+              if (resume.photoBase64 != null && resume.photoBase64!.isNotEmpty) {
                 photoBytes = base64Decode(resume.photoBase64!);
-              }}
+              }
 
               return Scaffold(
                 appBar: AppBar(title: Text(s['resumePreview']!)),
@@ -2219,7 +2240,10 @@ jobs:
                                             children: [
                                               Expanded(
                                                 child: Text(
-                                                  '${{w.role}}${{w.company.isNotEmpty ? " - ${{w.company}}" : ""}}',
+                                                  w.role +
+                                                      (w.company.isNotEmpty
+                                                          ? ' - ' + w.company
+                                                          : ''),
                                                   style: const TextStyle(
                                                     fontWeight: FontWeight.w700,
                                                     fontSize: 14.5,
@@ -2261,7 +2285,10 @@ jobs:
                                         children: [
                                           Expanded(
                                             child: Text(
-                                              '${{e.degree}}${{e.school.isNotEmpty ? " - ${{e.school}}" : ""}}',
+                                              e.degree +
+                                                  (e.school.isNotEmpty
+                                                      ? ' - ' + e.school
+                                                      : ''),
                                               style: const TextStyle(
                                                 fontWeight: FontWeight.w600,
                                               ),
@@ -2326,9 +2353,9 @@ jobs:
                   ],
                 ),
               );
-            }}
+            }
 
-            Widget _previewHeader(String title) {{
+            Widget _previewHeader(String title) {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -2346,34 +2373,34 @@ jobs:
                   const SizedBox(height: 10),
                 ],
               );
-            }}
-          }}
+            }
+          }
 
-          class SettingsScreen extends StatefulWidget {{
+          class SettingsScreen extends StatefulWidget {
             final String languageCode;
             final Future<void> Function(String) onLanguageChanged;
 
-            const SettingsScreen({{
+            const SettingsScreen({
               super.key,
               required this.languageCode,
               required this.onLanguageChanged,
-            }});
+            });
 
             @override
             State<SettingsScreen> createState() => _SettingsScreenState();
-          }}
+          }
 
-          class _SettingsScreenState extends State<SettingsScreen> {{
+          class _SettingsScreenState extends State<SettingsScreen> {
             late String _selectedLanguage;
 
             @override
-            void initState() {{
+            void initState() {
               super.initState();
               _selectedLanguage = widget.languageCode;
-            }}
+            }
 
             @override
-            Widget build(BuildContext context) {{
+            Widget build(BuildContext context) {
               final s = AppStrings.of(_selectedLanguage);
               return Scaffold(
                 appBar: AppBar(title: Text(s['settings']!)),
@@ -2403,13 +2430,13 @@ jobs:
                                 ),
                               )
                               .toList(),
-                          onChanged: (value) async {{
+                          onChanged: (value) async {
                             if (value == null) return;
-                            setState(() {{
+                            setState(() {
                               _selectedLanguage = value;
-                            }});
+                            });
                             await widget.onLanguageChanged(value);
-                          }},
+                          },
                         ),
                       ),
                     ),
@@ -2427,7 +2454,7 @@ jobs:
                         ),
                         title: Text(s['about']!),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () {{
+                        onTap: () {
                           showDialog<void>(
                             context: context,
                             builder: (_) => AlertDialog(
@@ -2441,7 +2468,7 @@ jobs:
                               ],
                             ),
                           );
-                        }},
+                        },
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -2458,7 +2485,7 @@ jobs:
                         ),
                         title: Text(s['privacyPolicy']!),
                         trailing: const Icon(Icons.chevron_right),
-                        onTap: () {{
+                        onTap: () {
                           showDialog<void>(
                             context: context,
                             builder: (_) => AlertDialog(
@@ -2472,18 +2499,36 @@ jobs:
                               ],
                             ),
                           );
-                        }},
+                        },
                       ),
                     ),
                   ],
                 ),
               );
-            }}
-          }}
-          '''
+            }
+          }
+          ''')
+
+          replacements = {
+              "__APP_NAME__": json.dumps(app_name),
+              "__PACKAGE_NAME__": json.dumps(package_name),
+              "__VERSION__": json.dumps(version),
+              "__PUBLISHER_NAME__": json.dumps(publisher_name),
+              "__PUBLISHER_EMAIL__": json.dumps(publisher_email),
+              "__PRIMARY_HEX__": primary_hex,
+              "__SECONDARY_HEX__": secondary_hex,
+              "__BACKGROUND_HEX__": background_hex,
+              "__TEXT_HEX__": text_hex,
+              "__AD_TIMER_SECONDS__": str(timer_seconds),
+              "__SDK_KEY__": json.dumps(sdk_key),
+              "__ANDROID_AD_UNIT_ID__": json.dumps(android_ad_unit),
+              "__IOS_AD_UNIT_ID__": json.dumps(ios_ad_unit),
+          }
+          for placeholder, value in replacements.items():
+              dart_template = dart_template.replace(placeholder, value)
 
           with open("lib/main.dart", "w", encoding="utf-8") as f:
-              f.write("\n".join(line[10:] if line.startswith("          ") else line for line in dart_code.splitlines()) + "\n")
+              f.write(dart_template)
           PYEOF
           flutter pub get
 
