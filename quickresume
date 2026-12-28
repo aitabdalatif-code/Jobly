@@ -1,0 +1,1707 @@
+name: Build QuickResume APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+
+      - name: Create Flutter project
+        run: |
+          flutter create --org com.quickresume --project-name quickresume --platforms=android,ios .
+          flutter pub get
+
+      - name: Write pubspec.yaml
+        run: |
+          cat > pubspec.yaml << 'PUBSPEC'
+          name: quickresume
+          description: Create a professional European Resume in 2 minutes
+          publish_to: 'none'
+          version: 1.0.0+1
+
+          environment:
+            sdk: '>=3.3.0 <4.0.0'
+
+          dependencies:
+            flutter:
+              sdk: flutter
+            applovin_max: ^4.6.4
+            image_picker: ^1.1.2
+            pdf: ^3.11.1
+            printing: ^5.13.4
+            shared_preferences: ^2.3.3
+            cupertino_icons: ^1.0.8
+
+          dev_dependencies:
+            flutter_test:
+              sdk: flutter
+            flutter_lints: ^4.0.0
+
+          flutter:
+            uses-material-design: true
+          PUBSPEC
+
+      - name: Update Android build.gradle
+        run: |
+          cat > android/app/build.gradle << 'GRADLE'
+          plugins {
+              id "com.android.application"
+              id "kotlin-android"
+              id "dev.flutter.flutter-gradle-plugin"
+          }
+
+          android {
+              namespace = "com.quickresume.app"
+              compileSdk = 34
+              ndkVersion = flutter.ndkVersion
+
+              compileOptions {
+                  sourceCompatibility = JavaVersion.VERSION_1_8
+                  targetCompatibility = JavaVersion.VERSION_1_8
+              }
+
+              kotlinOptions {
+                  jvmTarget = JavaVersion.VERSION_1_8
+              }
+
+              defaultConfig {
+                  applicationId = "com.quickresume.app"
+                  minSdk = 23
+                  targetSdk = 34
+                  versionCode = flutter.versionCode
+                  versionName = flutter.versionName
+              }
+
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                      shrinkResources false
+                      signingConfig = signingConfigs.debug
+                  }
+              }
+          }
+
+          flutter {
+              source = "../.."
+          }
+          GRADLE
+
+      - name: Update AndroidManifest.xml
+        run: |
+          cat > android/app/src/main/AndroidManifest.xml << 'MANIFEST'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <uses-permission android:name="android.permission.INTERNET"/>
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE"/>
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28"/>
+              <application
+                  android:label="QuickResume"
+                  android:name="${applicationName}"
+                  android:icon="@mipmap/ic_launcher"
+                  android:usesCleartextTraffic="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:exported="true"
+                      android:launchMode="singleTop"
+                      android:taskAffinity=""
+                      android:theme="@style/LaunchTheme"
+                      android:configChanges="orientation|keyboardHidden|keyboard|screenSize|smallestScreenSize|locale|layoutDirection|fontScale|screenLayout|density|uiMode"
+                      android:hardwareAccelerated="true"
+                      android:windowSoftInputMode="adjustResize">
+                      <meta-data
+                        android:name="io.flutter.embedding.android.NormalTheme"
+                        android:resource="@style/NormalTheme"
+                        />
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN"/>
+                          <category android:name="android.intent.category.LAUNCHER"/>
+                      </intent-filter>
+                  </activity>
+                  <meta-data
+                      android:name="flutterEmbedding"
+                      android:value="2" />
+                  <meta-data
+                      android:name="applovin.sdk.key"
+                      android:value="${APPLOVIN_SDK_KEY}" />
+              </application>
+              <queries>
+                  <intent>
+                      <action android:name="android.intent.action.PROCESS_TEXT"/>
+                      <data android:mimeType="text/plain"/>
+                  </intent>
+              </queries>
+          </manifest>
+          MANIFEST
+
+      - name: Update iOS Info.plist and Podfile
+        run: |
+          # Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string 'QuickResume needs access to your photo library to let you upload a profile photo for your Resume.'" ios/Runner/Info.plist 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string 'QuickResume needs camera access if you choose to take a new photo for your Resume.'" ios/Runner/Info.plist 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :NSUserTrackingUsageDescription string 'This identifier will be used to deliver personalized ads to you.'" ios/Runner/Info.plist 2>/dev/null || true
+          # Ensure deployment target
+          sed -i 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*/IPHONEOS_DEPLOYMENT_TARGET = 13.0/' ios/Runner.xcodeproj/project.pbxproj || true
+          # Podfile
+          cat > ios/Podfile << 'PODFILE'
+          platform :ios, '13.0'
+          ENV['COCOAPODS_DISABLE_STATS'] = 'true'
+          project 'Runner', {
+            'Debug' => :debug,
+            'Profile' => :release,
+            'Release' => :release,
+          }
+          def flutter_root
+            generated_xcode_build_settings_path = File.expand_path(File.join('..', 'Flutter', 'Generated.xcconfig'), __FILE__)
+            unless File.exist?(generated_xcode_build_settings_path)
+              raise "#{generated_xcode_build_settings_path} must exist. If you're running pod install manually, make sure flutter pub get is executed first"
+            end
+            File.foreach(generated_xcode_build_settings_path) do |line|
+              matches = line.match(/FLUTTER_ROOT\=(.*)/)
+              return matches[1].strip if matches
+            end
+            raise "FLUTTER_ROOT not found in #{generated_xcode_build_settings_path}. Try deleting Generated.xcconfig, then run flutter pub get"
+          end
+          require File.expand_path(File.join('packages', 'flutter_tools', 'bin', 'podhelper'), flutter_root)
+          flutter_ios_podfile_setup
+          target 'Runner' do
+            use_frameworks!
+            use_modular_headers!
+            flutter_install_all_ios_pods File.dirname(File.realpath(__FILE__))
+          end
+          post_install do |installer|
+            installer.pods_project.targets.each do |target|
+              flutter_additional_ios_build_settings(target)
+              target.build_configurations.each do |config|
+                config.build_settings['IPHONEOS_DEPLOYMENT_TARGET'] = '13.0'
+              end
+            end
+          end
+          PODFILE
+
+      - name: Write main.dart and app files
+        run: |
+          mkdir -p lib
+          cat > lib/main.dart << 'MAIN'
+          import 'dart:convert';
+          import 'dart:math';
+          import 'dart:typed_data';
+          import 'package:flutter/material.dart';
+          import 'package:flutter/services.dart';
+          import 'package:image_picker/image_picker.dart';
+          import 'package:pdf/pdf.dart';
+          import 'package:pdf/widgets.dart' as pw;
+          import 'package:printing/printing.dart';
+          import 'package:shared_preferences/shared_preferences.dart';
+          import 'package:applovin_max/applovin_max.dart';
+
+          void main() async {
+            WidgetsFlutterBinding.ensureInitialized();
+            await AppLovinMAX.initialize('${{ secrets.APPLOVIN_SDK_KEY }}');
+            runApp(const QuickResumeApp());
+          }
+
+          class QuickResumeApp extends StatefulWidget {
+            const QuickResumeApp({super.key});
+            @override
+            State<QuickResumeApp> createState() => _QuickResumeAppState();
+          }
+
+          class _QuickResumeAppState extends State<QuickResumeApp> {
+            Locale _locale = const Locale('en', 'GB');
+
+            void setLocale(Locale locale) {
+              setState(() {
+                _locale = locale;
+              });
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              return MaterialApp(
+                title: 'QuickResume',
+                debugShowCheckedModeBanner: false,
+                locale: _locale,
+                supportedLocales: const [
+                  Locale('en', 'GB'),
+                  Locale('fr'),
+                  Locale('de'),
+                  Locale('es'),
+                  Locale('it'),
+                ],
+                theme: ThemeData(
+                  primaryColor: const Color(0xFF0A2540),
+                  colorScheme: ColorScheme.fromSeed(
+                    seedColor: const Color(0xFF0A2540),
+                    primary: const Color(0xFF0A2540),
+                    secondary: const Color(0xFF1A73E8),
+                    background: Colors.white,
+                    surface: Colors.white,
+                  ),
+                  scaffoldBackgroundColor: Colors.white,
+                  appBarTheme: const AppBarTheme(
+                    backgroundColor: Color(0xFF0A2540),
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                  ),
+                  elevatedButtonTheme: ElevatedButtonThemeData(
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: const Color(0xFF1A73E8),
+                      foregroundColor: Colors.white,
+                      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                    ),
+                  ),
+                  textTheme: const TextTheme(
+                    bodyLarge: TextStyle(color: Color(0xFF111111)),
+                    bodyMedium: TextStyle(color: Color(0xFF111111)),
+                  ),
+                ),
+                home: HomeScreen(onLocaleChanged: setLocale, currentLocale: _locale),
+              );
+            }
+          }
+
+          // ==================== LOCALIZATION ====================
+          class AppLocalizations {
+            final Locale locale;
+            AppLocalizations(this.locale);
+
+            static AppLocalizations of(BuildContext context) {
+              return Localizations.of<AppLocalizations>(context, AppLocalizations) ??
+                  AppLocalizations(const Locale('en', 'GB'));
+            }
+
+            static const Map<String, Map<String, String>> _localizedValues = {
+              'en': {
+                'appTitle': 'QuickResume',
+                'subtitle': 'Create a professional European Resume in 2 minutes - Fast Resume',
+                'createMyResume': 'Create My Resume',
+                'myResumes': 'My Resumes',
+                'settings': 'Settings',
+                'uploadYourPhoto': 'Upload Your Photo',
+                'fullName': 'Full Name',
+                'jobTitle': 'Job Title',
+                'email': 'Email',
+                'phone': 'Phone',
+                'address': 'Address in Europe',
+                'personalStatement': 'Personal Statement',
+                'workExperience': 'Work Experience',
+                'company': 'Company',
+                'role': 'Role',
+                'dates': 'Dates',
+                'description': 'Description',
+                'addWorkExperience': 'Add Work Experience',
+                'education': 'Education',
+                'school': 'School',
+                'degree': 'Degree',
+                'addEducation': 'Add Education',
+                'skills': 'Skills',
+                'continueToUnlock': 'Continue to Unlock Resume',
+                'validationError': 'Please enter your Full Name and Job Title.',
+                'watchAdTitle': 'Watch Ad to Unlock Resume',
+                'watchAdSubtitle': 'Watch a short 15-second rewarded ad to unlock and download your professional European Resume.',
+                'claimMyResume': 'Claim My Resume',
+                'resumeUnlocked': 'Your Resume is unlocked and ready.',
+                'downloadPdf': 'Download Resume as PDF',
+                'language': 'Language',
+                'about': 'About',
+                'privacyPolicy': 'Privacy Policy',
+                'aboutBody': 'QuickResume v1.0.0 - Publisher: QuickResume - Contact: support@quickresume.app - Create a clean European Resume directly on your device with no account required.',
+                'privacyBody': 'QuickResume stores your Resume details and profile photo locally on your device. Your personal information is not uploaded to any developer server. Rewarded ads are provided through AppLovin MAX.',
+                'preview': 'Preview',
+                'edit': 'Edit',
+                'delete': 'Delete',
+                'references': 'References Available on Request',
+                'noResumes': 'No resumes saved yet.',
+                'save': 'Save',
+                'cancel': 'Cancel',
+              },
+              'fr': {
+                'appTitle': 'QuickResume',
+                'subtitle': 'Créez un CV européen professionnel en 2 minutes - Resume rapide',
+                'createMyResume': 'Créer mon Resume',
+                'myResumes': 'Mes Resumes',
+                'settings': 'Paramètres',
+                'uploadYourPhoto': 'Télécharger votre photo',
+                'fullName': 'Nom complet',
+                'jobTitle': 'Titre du poste',
+                'email': 'E-mail',
+                'phone': 'Téléphone',
+                'address': 'Adresse en Europe',
+                'personalStatement': 'Déclaration personnelle',
+                'workExperience': 'Expérience professionnelle',
+                'company': 'Entreprise',
+                'role': 'Poste',
+                'dates': 'Dates',
+                'description': 'Description',
+                'addWorkExperience': 'Ajouter une expérience',
+                'education': 'Formation',
+                'school': 'École',
+                'degree': 'Diplôme',
+                'addEducation': 'Ajouter une formation',
+                'skills': 'Compétences',
+                'continueToUnlock': 'Continuer pour débloquer le Resume',
+                'validationError': 'Veuillez saisir votre nom complet et votre titre de poste.',
+                'watchAdTitle': 'Regarder une publicité pour débloquer le Resume',
+                'watchAdSubtitle': 'Regardez une courte publicité récompensée de 15 secondes pour débloquer et télécharger votre Resume européen professionnel.',
+                'claimMyResume': 'Récupérer mon Resume',
+                'resumeUnlocked': 'Votre Resume est débloqué et prêt.',
+                'downloadPdf': 'Télécharger le Resume en PDF',
+                'language': 'Langue',
+                'about': 'À propos',
+                'privacyPolicy': 'Politique de confidentialité',
+                'aboutBody': 'QuickResume v1.0.0 - Éditeur : QuickResume - Contact : support@quickresume.app - Créez un Resume européen propre directement sur votre appareil sans compte requis.',
+                'privacyBody': 'QuickResume stocke les détails de votre Resume et votre photo de profil localement sur votre appareil. Vos informations personnelles ne sont pas téléchargées sur un serveur développeur. Les publicités récompensées sont fournies via AppLovin MAX.',
+                'preview': 'Aperçu',
+                'edit': 'Modifier',
+                'delete': 'Supprimer',
+                'references': 'Références disponibles sur demande',
+                'noResumes': 'Aucun Resume enregistré pour le moment.',
+                'save': 'Enregistrer',
+                'cancel': 'Annuler',
+              },
+              'de': {
+                'appTitle': 'QuickResume',
+                'subtitle': 'Erstellen Sie in 2 Minuten einen professionellen europäischen Lebenslauf - Schneller Resume',
+                'createMyResume': 'Meinen Resume erstellen',
+                'myResumes': 'Meine Resumes',
+                'settings': 'Einstellungen',
+                'uploadYourPhoto': 'Foto hochladen',
+                'fullName': 'Vollständiger Name',
+                'jobTitle': 'Berufsbezeichnung',
+                'email': 'E-Mail',
+                'phone': 'Telefon',
+                'address': 'Adresse in Europa',
+                'personalStatement': 'Persönliche Erklärung',
+                'workExperience': 'Berufserfahrung',
+                'company': 'Unternehmen',
+                'role': 'Rolle',
+                'dates': 'Daten',
+                'description': 'Beschreibung',
+                'addWorkExperience': 'Berufserfahrung hinzufügen',
+                'education': 'Ausbildung',
+                'school': 'Schule',
+                'degree': 'Abschluss',
+                'addEducation': 'Ausbildung hinzufügen',
+                'skills': 'Fähigkeiten',
+                'continueToUnlock': 'Weiter zum Freischalten des Resume',
+                'validationError': 'Bitte geben Sie Ihren vollständigen Namen und Ihre Berufsbezeichnung ein.',
+                'watchAdTitle': 'Werbung ansehen, um Resume freizuschalten',
+                'watchAdSubtitle': 'Sehen Sie sich eine kurze 15-sekündige belohnte Werbung an, um Ihren professionellen europäischen Resume freizuschalten und herunterzuladen.',
+                'claimMyResume': 'Meinen Resume beanspruchen',
+                'resumeUnlocked': 'Ihr Resume ist freigeschaltet und bereit.',
+                'downloadPdf': 'Resume als PDF herunterladen',
+                'language': 'Sprache',
+                'about': 'Über',
+                'privacyPolicy': 'Datenschutzrichtlinie',
+                'aboutBody': 'QuickResume v1.0.0 - Herausgeber: QuickResume - Kontakt: support@quickresume.app - Erstellen Sie einen sauberen europäischen Resume direkt auf Ihrem Gerät ohne Konto.',
+                'privacyBody': 'QuickResume speichert Ihre Resume-Details und Ihr Profilfoto lokal auf Ihrem Gerät. Ihre persönlichen Daten werden nicht auf einen Entwicklerserver hochgeladen. Belohnte Anzeigen werden über AppLovin MAX bereitgestellt.',
+                'preview': 'Vorschau',
+                'edit': 'Bearbeiten',
+                'delete': 'Löschen',
+                'references': 'Referenzen auf Anfrage verfügbar',
+                'noResumes': 'Noch keine Resumes gespeichert.',
+                'save': 'Speichern',
+                'cancel': 'Abbrechen',
+              },
+              'es': {
+                'appTitle': 'QuickResume',
+                'subtitle': 'Crea un Resume europeo profesional en 2 minutos - Resume rápido',
+                'createMyResume': 'Crear mi Resume',
+                'myResumes': 'Mis Resumes',
+                'settings': 'Ajustes',
+                'uploadYourPhoto': 'Subir tu foto',
+                'fullName': 'Nombre completo',
+                'jobTitle': 'Título del puesto',
+                'email': 'Correo electrónico',
+                'phone': 'Teléfono',
+                'address': 'Dirección en Europa',
+                'personalStatement': 'Declaración personal',
+                'workExperience': 'Experiencia laboral',
+                'company': 'Empresa',
+                'role': 'Puesto',
+                'dates': 'Fechas',
+                'description': 'Descripción',
+                'addWorkExperience': 'Añadir experiencia laboral',
+                'education': 'Educación',
+                'school': 'Escuela',
+                'degree': 'Título',
+                'addEducation': 'Añadir educación',
+                'skills': 'Habilidades',
+                'continueToUnlock': 'Continuar para desbloquear Resume',
+                'validationError': 'Por favor, introduce tu nombre completo y título del puesto.',
+                'watchAdTitle': 'Ver anuncio para desbloquear Resume',
+                'watchAdSubtitle': 'Mira un breve anuncio recompensado de 15 segundos para desbloquear y descargar tu Resume europeo profesional.',
+                'claimMyResume': 'Reclamar mi Resume',
+                'resumeUnlocked': 'Tu Resume está desbloqueado y listo.',
+                'downloadPdf': 'Descargar Resume como PDF',
+                'language': 'Idioma',
+                'about': 'Acerca de',
+                'privacyPolicy': 'Política de privacidad',
+                'aboutBody': 'QuickResume v1.0.0 - Editor: QuickResume - Contacto: support@quickresume.app - Crea un Resume europeo limpio directamente en tu dispositivo sin necesidad de cuenta.',
+                'privacyBody': 'QuickResume almacena los detalles de tu Resume y tu foto de perfil localmente en tu dispositivo. Tu información personal no se sube a ningún servidor del desarrollador. Los anuncios recompensados se proporcionan a través de AppLovin MAX.',
+                'preview': 'Vista previa',
+                'edit': 'Editar',
+                'delete': 'Eliminar',
+                'references': 'Referencias disponibles bajo petición',
+                'noResumes': 'Aún no hay Resumes guardados.',
+                'save': 'Guardar',
+                'cancel': 'Cancelar',
+              },
+              'it': {
+                'appTitle': 'QuickResume',
+                'subtitle': 'Crea un Resume europeo professionale in 2 minuti - Resume veloce',
+                'createMyResume': 'Crea il mio Resume',
+                'myResumes': 'I miei Resumes',
+                'settings': 'Impostazioni',
+                'uploadYourPhoto': 'Carica la tua foto',
+                'fullName': 'Nome completo',
+                'jobTitle': 'Titolo del lavoro',
+                'email': 'Email',
+                'phone': 'Telefono',
+                'address': 'Indirizzo in Europa',
+                'personalStatement': 'Dichiarazione personale',
+                'workExperience': 'Esperienza lavorativa',
+                'company': 'Azienda',
+                'role': 'Ruolo',
+                'dates': 'Date',
+                'description': 'Descrizione',
+                'addWorkExperience': 'Aggiungi esperienza lavorativa',
+                'education': 'Istruzione',
+                'school': 'Scuola',
+                'degree': 'Laurea',
+                'addEducation': 'Aggiungi istruzione',
+                'skills': 'Competenze',
+                'continueToUnlock': 'Continua per sbloccare il Resume',
+                'validationError': 'Inserisci il tuo nome completo e il titolo del lavoro.',
+                'watchAdTitle': 'Guarda l\'annuncio per sbloccare il Resume',
+                'watchAdSubtitle': 'Guarda un breve annuncio premiato di 15 secondi per sbloccare e scaricare il tuo Resume europeo professionale.',
+                'claimMyResume': 'Richiedi il mio Resume',
+                'resumeUnlocked': 'Il tuo Resume è sbloccato e pronto.',
+                'downloadPdf': 'Scarica Resume come PDF',
+                'language': 'Lingua',
+                'about': 'Informazioni',
+                'privacyPolicy': 'Informativa sulla privacy',
+                'aboutBody': 'QuickResume v1.0.0 - Editore: QuickResume - Contatto: support@quickresume.app - Crea un Resume europeo pulito direttamente sul tuo dispositivo senza account richiesto.',
+                'privacyBody': 'QuickResume memorizza i dettagli del tuo Resume e la foto del profilo localmente sul tuo dispositivo. Le tue informazioni personali non vengono caricate su nessun server dello sviluppatore. Gli annunci premiati sono forniti tramite AppLovin MAX.',
+                'preview': 'Anteprima',
+                'edit': 'Modifica',
+                'delete': 'Elimina',
+                'references': 'Referenze disponibili su richiesta',
+                'noResumes': 'Nessun Resume salvato ancora.',
+                'save': 'Salva',
+                'cancel': 'Annulla',
+              },
+            };
+
+            String get(String key) {
+              final lang = locale.languageCode;
+              return _localizedValues[lang]?[key] ?? _localizedValues['en']![key] ?? key;
+            }
+          }
+
+          // ==================== MODELS ====================
+          class WorkExperience {
+            String company;
+            String role;
+            String dates;
+            String description;
+            WorkExperience({this.company = '', this.role = '', this.dates = '', this.description = ''});
+            Map<String, dynamic> toJson() => {
+              'company': company,
+              'role': role,
+              'dates': dates,
+              'description': description,
+            };
+            factory WorkExperience.fromJson(Map<String, dynamic> json) => WorkExperience(
+              company: json['company'] ?? '',
+              role: json['role'] ?? '',
+              dates: json['dates'] ?? '',
+              description: json['description'] ?? '',
+            );
+          }
+
+          class Education {
+            String school;
+            String degree;
+            String dates;
+            Education({this.school = '', this.degree = '', this.dates = ''});
+            Map<String, dynamic> toJson() => {
+              'school': school,
+              'degree': degree,
+              'dates': dates,
+            };
+            factory Education.fromJson(Map<String, dynamic> json) => Education(
+              school: json['school'] ?? '',
+              degree: json['degree'] ?? '',
+              dates: json['dates'] ?? '',
+            );
+          }
+
+          class ResumeData {
+            String id;
+            String fullName;
+            String jobTitle;
+            String email;
+            String phone;
+            String address;
+            String personalStatement;
+            String skills;
+            String? photoBase64;
+            List<WorkExperience> workExperiences;
+            List<Education> educations;
+            bool unlocked;
+
+            ResumeData({
+              required this.id,
+              this.fullName = '',
+              this.jobTitle = '',
+              this.email = '',
+              this.phone = '',
+              this.address = '',
+              this.personalStatement = '',
+              this.skills = '',
+              this.photoBase64,
+              List<WorkExperience>? workExperiences,
+              List<Education>? educations,
+              this.unlocked = false,
+            })  : workExperiences = workExperiences ?? [],
+                  educations = educations ?? [];
+
+            Map<String, dynamic> toJson() => {
+              'id': id,
+              'fullName': fullName,
+              'jobTitle': jobTitle,
+              'email': email,
+              'phone': phone,
+              'address': address,
+              'personalStatement': personalStatement,
+              'skills': skills,
+              'photoBase64': photoBase64,
+              'workExperiences': workExperiences.map((e) => e.toJson()).toList(),
+              'educations': educations.map((e) => e.toJson()).toList(),
+              'unlocked': unlocked,
+            };
+
+            factory ResumeData.fromJson(Map<String, dynamic> json) => ResumeData(
+              id: json['id'] ?? '',
+              fullName: json['fullName'] ?? '',
+              jobTitle: json['jobTitle'] ?? '',
+              email: json['email'] ?? '',
+              phone: json['phone'] ?? '',
+              address: json['address'] ?? '',
+              personalStatement: json['personalStatement'] ?? '',
+              skills: json['skills'] ?? '',
+              photoBase64: json['photoBase64'],
+              workExperiences: (json['workExperiences'] as List<dynamic>?)
+                      ?.map((e) => WorkExperience.fromJson(e as Map<String, dynamic>))
+                      .toList() ??
+                  [],
+              educations: (json['educations'] as List<dynamic>?)
+                      ?.map((e) => Education.fromJson(e as Map<String, dynamic>))
+                      .toList() ??
+                  [],
+              unlocked: json['unlocked'] ?? false,
+            );
+          }
+
+          // ==================== STORAGE ====================
+          class ResumeStorage {
+            static const String _key = 'quickresume_resumes';
+
+            static Future<List<ResumeData>> loadAll() async {
+              final prefs = await SharedPreferences.getInstance();
+              final raw = prefs.getString(_key);
+              if (raw == null || raw.isEmpty) return [];
+              final list = jsonDecode(raw) as List<dynamic>;
+              return list.map((e) => ResumeData.fromJson(e as Map<String, dynamic>)).toList();
+            }
+
+            static Future<void> saveAll(List<ResumeData> resumes) async {
+              final prefs = await SharedPreferences.getInstance();
+              final encoded = jsonEncode(resumes.map((e) => e.toJson()).toList());
+              await prefs.setString(_key, encoded);
+            }
+
+            static Future<void> save(ResumeData resume) async {
+              final all = await loadAll();
+              final idx = all.indexWhere((r) => r.id == resume.id);
+              if (idx >= 0) {
+                all[idx] = resume;
+              } else {
+                all.add(resume);
+              }
+              await saveAll(all);
+            }
+
+            static Future<void> delete(String id) async {
+              final all = await loadAll();
+              all.removeWhere((r) => r.id == id);
+              await saveAll(all);
+            }
+          }
+
+          // ==================== HOME SCREEN ====================
+          class HomeScreen extends StatelessWidget {
+            final Function(Locale) onLocaleChanged;
+            final Locale currentLocale;
+            const HomeScreen({super.key, required this.onLocaleChanged, required this.currentLocale});
+
+            @override
+            Widget build(BuildContext context) {
+              final loc = AppLocalizations(currentLocale);
+              return Scaffold(
+                appBar: AppBar(
+                  title: Text(loc.get('appTitle')),
+                  actions: [
+                    IconButton(
+                      icon: const Icon(Icons.settings),
+                      onPressed: () {
+                        Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => SettingsScreen(
+                              onLocaleChanged: onLocaleChanged,
+                              currentLocale: currentLocale,
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+                body: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24.0),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Icon(Icons.description, size: 80, color: Color(0xFF0A2540)),
+                        const SizedBox(height: 16),
+                        Text(
+                          loc.get('appTitle'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.bold,
+                            color: Color(0xFF0A2540),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          loc.get('subtitle'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 16, color: Color(0xFF111111)),
+                        ),
+                        const SizedBox(height: 48),
+                        ElevatedButton(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => FormScreen(
+                                  currentLocale: currentLocale,
+                                  existing: null,
+                                ),
+                              ),
+                            );
+                          },
+                          child: Text(loc.get('createMyResume')),
+                        ),
+                        const SizedBox(height: 16),
+                        OutlinedButton(
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => MyResumesScreen(currentLocale: currentLocale),
+                              ),
+                            );
+                          },
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: const Color(0xFF0A2540),
+                            side: const BorderSide(color: Color(0xFF0A2540)),
+                            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                          ),
+                          child: Text(loc.get('myResumes')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+          }
+
+          // ==================== FORM SCREEN ====================
+          class FormScreen extends StatefulWidget {
+            final Locale currentLocale;
+            final ResumeData? existing;
+            const FormScreen({super.key, required this.currentLocale, this.existing});
+
+            @override
+            State<FormScreen> createState() => _FormScreenState();
+          }
+
+          class _FormScreenState extends State<FormScreen> {
+            late TextEditingController _fullNameCtrl;
+            late TextEditingController _jobTitleCtrl;
+            late TextEditingController _emailCtrl;
+            late TextEditingController _phoneCtrl;
+            late TextEditingController _addressCtrl;
+            late TextEditingController _statementCtrl;
+            late TextEditingController _skillsCtrl;
+
+            final List<TextEditingController> _companyCtrls = [];
+            final List<TextEditingController> _roleCtrls = [];
+            final List<TextEditingController> _workDatesCtrls = [];
+            final List<TextEditingController> _workDescCtrls = [];
+
+            final List<TextEditingController> _schoolCtrls = [];
+            final List<TextEditingController> _degreeCtrls = [];
+            final List<TextEditingController> _eduDatesCtrls = [];
+
+            String? _photoBase64;
+            late String _resumeId;
+
+            @override
+            void initState() {
+              super.initState();
+              final e = widget.existing;
+              _resumeId = e?.id ?? ('res_' + DateTime.now().millisecondsSinceEpoch.toString() + '_' + Random().nextInt(9999).toString());
+              _fullNameCtrl = TextEditingController(text: e?.fullName ?? '');
+              _jobTitleCtrl = TextEditingController(text: e?.jobTitle ?? '');
+              _emailCtrl = TextEditingController(text: e?.email ?? '');
+              _phoneCtrl = TextEditingController(text: e?.phone ?? '');
+              _addressCtrl = TextEditingController(text: e?.address ?? '');
+              _statementCtrl = TextEditingController(text: e?.personalStatement ?? '');
+              _skillsCtrl = TextEditingController(text: e?.skills ?? '');
+              _photoBase64 = e?.photoBase64;
+
+              if (e != null && e.workExperiences.isNotEmpty) {
+                for (final w in e.workExperiences) {
+                  _companyCtrls.add(TextEditingController(text: w.company));
+                  _roleCtrls.add(TextEditingController(text: w.role));
+                  _workDatesCtrls.add(TextEditingController(text: w.dates));
+                  _workDescCtrls.add(TextEditingController(text: w.description));
+                }
+              } else {
+                _addWork();
+              }
+
+              if (e != null && e.educations.isNotEmpty) {
+                for (final ed in e.educations) {
+                  _schoolCtrls.add(TextEditingController(text: ed.school));
+                  _degreeCtrls.add(TextEditingController(text: ed.degree));
+                  _eduDatesCtrls.add(TextEditingController(text: ed.dates));
+                }
+              } else {
+                _addEdu();
+              }
+            }
+
+            void _addWork() {
+              setState(() {
+                _companyCtrls.add(TextEditingController());
+                _roleCtrls.add(TextEditingController());
+                _workDatesCtrls.add(TextEditingController());
+                _workDescCtrls.add(TextEditingController());
+              });
+            }
+
+            void _addEdu() {
+              setState(() {
+                _schoolCtrls.add(TextEditingController());
+                _degreeCtrls.add(TextEditingController());
+                _eduDatesCtrls.add(TextEditingController());
+              });
+            }
+
+            Future<void> _pickPhoto() async {
+              final picker = ImagePicker();
+              final XFile? file = await picker.pickImage(
+                source: ImageSource.gallery,
+                maxWidth: 800,
+                maxHeight: 800,
+                imageQuality: 85,
+              );
+              if (file != null) {
+                final bytes = await file.readAsBytes();
+                setState(() {
+                  _photoBase64 = base64Encode(bytes);
+                });
+              }
+            }
+
+            Future<void> _continue() async {
+              final loc = AppLocalizations(widget.currentLocale);
+              if (_fullNameCtrl.text.trim().isEmpty || _jobTitleCtrl.text.trim().isEmpty) {
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(content: Text(loc.get('validationError'))),
+                );
+                return;
+              }
+
+              final works = <WorkExperience>[];
+              for (int i = 0; i < _companyCtrls.length; i++) {
+                works.add(WorkExperience(
+                  company: _companyCtrls[i].text,
+                  role: _roleCtrls[i].text,
+                  dates: _workDatesCtrls[i].text,
+                  description: _workDescCtrls[i].text,
+                ));
+              }
+
+              final edus = <Education>[];
+              for (int i = 0; i < _schoolCtrls.length; i++) {
+                edus.add(Education(
+                  school: _schoolCtrls[i].text,
+                  degree: _degreeCtrls[i].text,
+                  dates: _eduDatesCtrls[i].text,
+                ));
+              }
+
+              final resume = ResumeData(
+                id: _resumeId,
+                fullName: _fullNameCtrl.text.trim(),
+                jobTitle: _jobTitleCtrl.text.trim(),
+                email: _emailCtrl.text.trim(),
+                phone: _phoneCtrl.text.trim(),
+                address: _addressCtrl.text.trim(),
+                personalStatement: _statementCtrl.text.trim(),
+                skills: _skillsCtrl.text.trim(),
+                photoBase64: _photoBase64,
+                workExperiences: works,
+                educations: edus,
+                unlocked: widget.existing?.unlocked ?? false,
+              );
+
+              await ResumeStorage.save(resume);
+
+              if (!mounted) return;
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => RewardedScreen(
+                    resume: resume,
+                    currentLocale: widget.currentLocale,
+                  ),
+                ),
+              );
+            }
+
+            @override
+            void dispose() {
+              _fullNameCtrl.dispose();
+              _jobTitleCtrl.dispose();
+              _emailCtrl.dispose();
+              _phoneCtrl.dispose();
+              _addressCtrl.dispose();
+              _statementCtrl.dispose();
+              _skillsCtrl.dispose();
+              for (final c in _companyCtrls) c.dispose();
+              for (final c in _roleCtrls) c.dispose();
+              for (final c in _workDatesCtrls) c.dispose();
+              for (final c in _workDescCtrls) c.dispose();
+              for (final c in _schoolCtrls) c.dispose();
+              for (final c in _degreeCtrls) c.dispose();
+              for (final c in _eduDatesCtrls) c.dispose();
+              super.dispose();
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              final loc = AppLocalizations(widget.currentLocale);
+              return Scaffold(
+                appBar: AppBar(title: Text(loc.get('createMyResume'))),
+                body: SafeArea(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(16),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Center(
+                          child: Column(
+                            children: [
+                              if (_photoBase64 != null)
+                                CircleAvatar(
+                                  radius: 50,
+                                  backgroundImage: MemoryImage(base64Decode(_photoBase64!)),
+                                )
+                              else
+                                const CircleAvatar(
+                                  radius: 50,
+                                  backgroundColor: Color(0xFF0A2540),
+                                  child: Icon(Icons.person, size: 50, color: Colors.white),
+                                ),
+                              const SizedBox(height: 8),
+                              TextButton(
+                                onPressed: _pickPhoto,
+                                child: Text(loc.get('uploadYourPhoto')),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 16),
+                        TextField(
+                          controller: _fullNameCtrl,
+                          decoration: InputDecoration(
+                            labelText: loc.get('fullName') + ' *',
+                            border: const OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _jobTitleCtrl,
+                          decoration: InputDecoration(
+                            labelText: loc.get('jobTitle') + ' *',
+                            border: const OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _emailCtrl,
+                          keyboardType: TextInputType.emailAddress,
+                          decoration: InputDecoration(
+                            labelText: loc.get('email'),
+                            border: const OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _phoneCtrl,
+                          keyboardType: TextInputType.phone,
+                          decoration: InputDecoration(
+                            labelText: loc.get('phone'),
+                            border: const OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _addressCtrl,
+                          decoration: InputDecoration(
+                            labelText: loc.get('address'),
+                            border: const OutlineInputBorder(),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        TextField(
+                          controller: _statementCtrl,
+                          maxLines: 4,
+                          decoration: InputDecoration(
+                            labelText: loc.get('personalStatement'),
+                            border: const OutlineInputBorder(),
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                        const SizedBox(height: 24),
+                        Text(
+                          loc.get('workExperience'),
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0A2540)),
+                        ),
+                        const SizedBox(height: 8),
+                        for (int i = 0; i < _companyCtrls.length; i++) ...[
+                          Card(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                children: [
+                                  TextField(
+                                    controller: _companyCtrls[i],
+                                    decoration: InputDecoration(labelText: loc.get('company'), border: const OutlineInputBorder()),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _roleCtrls[i],
+                                    decoration: InputDecoration(labelText: loc.get('role'), border: const OutlineInputBorder()),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _workDatesCtrls[i],
+                                    decoration: InputDecoration(labelText: loc.get('dates'), border: const OutlineInputBorder()),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _workDescCtrls[i],
+                                    maxLines: 2,
+                                    decoration: InputDecoration(labelText: loc.get('description'), border: const OutlineInputBorder()),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                        OutlinedButton(
+                          onPressed: _addWork,
+                          child: Text(loc.get('addWorkExperience')),
+                        ),
+                        const SizedBox(height: 24),
+                        Text(
+                          loc.get('education'),
+                          style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF0A2540)),
+                        ),
+                        const SizedBox(height: 8),
+                        for (int i = 0; i < _schoolCtrls.length; i++) ...[
+                          Card(
+                            margin: const EdgeInsets.only(bottom: 12),
+                            child: Padding(
+                              padding: const EdgeInsets.all(12),
+                              child: Column(
+                                children: [
+                                  TextField(
+                                    controller: _schoolCtrls[i],
+                                    decoration: InputDecoration(labelText: loc.get('school'), border: const OutlineInputBorder()),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _degreeCtrls[i],
+                                    decoration: InputDecoration(labelText: loc.get('degree'), border: const OutlineInputBorder()),
+                                  ),
+                                  const SizedBox(height: 8),
+                                  TextField(
+                                    controller: _eduDatesCtrls[i],
+                                    decoration: InputDecoration(labelText: loc.get('dates'), border: const OutlineInputBorder()),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ],
+                        OutlinedButton(
+                          onPressed: _addEdu,
+                          child: Text(loc.get('addEducation')),
+                        ),
+                        const SizedBox(height: 24),
+                        TextField(
+                          controller: _skillsCtrl,
+                          maxLines: 3,
+                          decoration: InputDecoration(
+                            labelText: loc.get('skills'),
+                            border: const OutlineInputBorder(),
+                            alignLabelWithHint: true,
+                          ),
+                        ),
+                        const SizedBox(height: 32),
+                        ElevatedButton(
+                          onPressed: _continue,
+                          child: Text(loc.get('continueToUnlock')),
+                        ),
+                        const SizedBox(height: 24),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+          }
+
+          // ==================== MY RESUMES SCREEN ====================
+          class MyResumesScreen extends StatefulWidget {
+            final Locale currentLocale;
+            const MyResumesScreen({super.key, required this.currentLocale});
+
+            @override
+            State<MyResumesScreen> createState() => _MyResumesScreenState();
+          }
+
+          class _MyResumesScreenState extends State<MyResumesScreen> {
+            List<ResumeData> _resumes = [];
+
+            @override
+            void initState() {
+              super.initState();
+              _load();
+            }
+
+            Future<void> _load() async {
+              final list = await ResumeStorage.loadAll();
+              setState(() {
+                _resumes = list;
+              });
+            }
+
+            void _open(ResumeData r) {
+              if (r.unlocked) {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => PreviewScreen(resume: r, currentLocale: widget.currentLocale),
+                  ),
+                );
+              } else {
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => RewardedScreen(resume: r, currentLocale: widget.currentLocale),
+                  ),
+                ).then((_) => _load());
+              }
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              final loc = AppLocalizations(widget.currentLocale);
+              return Scaffold(
+                appBar: AppBar(title: Text(loc.get('myResumes'))),
+                body: _resumes.isEmpty
+                    ? Center(child: Text(loc.get('noResumes')))
+                    : ListView.builder(
+                        itemCount: _resumes.length,
+                        itemBuilder: (context, index) {
+                          final r = _resumes[index];
+                          return ListTile(
+                            leading: r.photoBase64 != null
+                                ? CircleAvatar(backgroundImage: MemoryImage(base64Decode(r.photoBase64!)))
+                                : const CircleAvatar(
+                                    backgroundColor: Color(0xFF0A2540),
+                                    child: Icon(Icons.person, color: Colors.white),
+                                  ),
+                            title: Text(r.fullName.isEmpty ? '—' : r.fullName),
+                            subtitle: Text(r.jobTitle),
+                            trailing: PopupMenuButton<String>(
+                              onSelected: (value) async {
+                                if (value == 'preview') {
+                                  _open(r);
+                                } else if (value == 'edit') {
+                                  await Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) => FormScreen(
+                                        currentLocale: widget.currentLocale,
+                                        existing: r,
+                                      ),
+                                    ),
+                                  );
+                                  _load();
+                                } else if (value == 'delete') {
+                                  await ResumeStorage.delete(r.id);
+                                  _load();
+                                }
+                              },
+                              itemBuilder: (context) => [
+                                PopupMenuItem(value: 'preview', child: Text(loc.get('preview'))),
+                                PopupMenuItem(value: 'edit', child: Text(loc.get('edit'))),
+                                PopupMenuItem(value: 'delete', child: Text(loc.get('delete'))),
+                              ],
+                            ),
+                            onTap: () => _open(r),
+                          );
+                        },
+                      ),
+              );
+            }
+          }
+
+          // ==================== REWARDED SCREEN ====================
+          class RewardedScreen extends StatefulWidget {
+            final ResumeData resume;
+            final Locale currentLocale;
+            const RewardedScreen({super.key, required this.resume, required this.currentLocale});
+
+            @override
+            State<RewardedScreen> createState() => _RewardedScreenState();
+          }
+
+          class _RewardedScreenState extends State<RewardedScreen> {
+            int _seconds = 15;
+            bool _unlocked = false;
+            bool _timerRunning = false;
+
+            @override
+            void initState() {
+              super.initState();
+              _startTimerAndAd();
+            }
+
+            Future<void> _startTimerAndAd() async {
+              setState(() {
+                _timerRunning = true;
+              });
+
+              // Attempt AppLovin MAX rewarded ad (non-blocking fallback)
+              try {
+                final sdkKey = '${{ secrets.APPLOVIN_SDK_KEY }}';
+                final adUnitId = '${{ secrets.APPLOVIN_ANDROID_REWARDED_ID }}';
+                if (sdkKey.isNotEmpty && adUnitId.isNotEmpty) {
+                  AppLovinMAX.setRewardedAdListener(RewardedAdListener(
+                    onAdLoadedCallback: (ad) {},
+                    onAdLoadFailedCallback: (adUnitId, error) {},
+                    onAdDisplayedCallback: (ad) {},
+                    onAdDisplayFailedCallback: (ad, error) {},
+                    onAdClickedCallback: (ad) {},
+                    onAdHiddenCallback: (ad) {},
+                    onAdReceivedRewardCallback: (ad, reward) {
+                      if (mounted) {
+                        setState(() {
+                          _unlocked = true;
+                          _seconds = 0;
+                        });
+                      }
+                    },
+                  ));
+                  // Load and show are fire-and-forget; timer will unlock anyway
+                  AppLovinMAX.loadRewardedAd(adUnitId);
+                  Future.delayed(const Duration(seconds: 2), () {
+                    AppLovinMAX.showRewardedAd(adUnitId);
+                  });
+                }
+              } catch (_) {
+                // Ignore any ad errors – timer unlocks
+              }
+
+              // Always run the 15s timer as safety unlock
+              for (int i = 15; i > 0; i--) {
+                if (!mounted) return;
+                setState(() {
+                  _seconds = i;
+                });
+                await Future.delayed(const Duration(seconds: 1));
+              }
+              if (mounted) {
+                setState(() {
+                  _seconds = 0;
+                  _unlocked = true;
+                  _timerRunning = false;
+                });
+              }
+            }
+
+            Future<void> _claim() async {
+              final updated = ResumeData(
+                id: widget.resume.id,
+                fullName: widget.resume.fullName,
+                jobTitle: widget.resume.jobTitle,
+                email: widget.resume.email,
+                phone: widget.resume.phone,
+                address: widget.resume.address,
+                personalStatement: widget.resume.personalStatement,
+                skills: widget.resume.skills,
+                photoBase64: widget.resume.photoBase64,
+                workExperiences: widget.resume.workExperiences,
+                educations: widget.resume.educations,
+                unlocked: true,
+              );
+              await ResumeStorage.save(updated);
+              if (!mounted) return;
+              Navigator.pushReplacement(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => PreviewScreen(resume: updated, currentLocale: widget.currentLocale),
+                ),
+              );
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              final loc = AppLocalizations(widget.currentLocale);
+              return Scaffold(
+                appBar: AppBar(title: Text(loc.get('watchAdTitle'))),
+                body: SafeArea(
+                  child: Padding(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const Icon(Icons.lock_open, size: 64, color: Color(0xFF1A73E8)),
+                        const SizedBox(height: 24),
+                        Text(
+                          loc.get('watchAdTitle'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF0A2540)),
+                        ),
+                        const SizedBox(height: 12),
+                        Text(
+                          loc.get('watchAdSubtitle'),
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(fontSize: 15),
+                        ),
+                        const SizedBox(height: 32),
+                        if (!_unlocked)
+                          Text(
+                            '$_seconds',
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 48, fontWeight: FontWeight.bold, color: Color(0xFF1A73E8)),
+                          ),
+                        if (_unlocked) ...[
+                          Text(
+                            loc.get('resumeUnlocked'),
+                            textAlign: TextAlign.center,
+                            style: const TextStyle(fontSize: 18, color: Color(0xFF0A2540), fontWeight: FontWeight.w600),
+                          ),
+                          const SizedBox(height: 24),
+                          ElevatedButton(
+                            onPressed: _claim,
+                            child: Text(loc.get('claimMyResume')),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+          }
+
+          // ==================== PREVIEW + PDF ====================
+          class PreviewScreen extends StatelessWidget {
+            final ResumeData resume;
+            final Locale currentLocale;
+            const PreviewScreen({super.key, required this.resume, required this.currentLocale});
+
+            Future<void> _downloadPdf(BuildContext context) async {
+              final pdf = pw.Document();
+              pw.MemoryImage? photoImg;
+              if (resume.photoBase64 != null) {
+                photoImg = pw.MemoryImage(base64Decode(resume.photoBase64!));
+              }
+
+              pdf.addPage(
+                pw.Page(
+                  pageFormat: PdfPageFormat.a4,
+                  margin: const pw.EdgeInsets.all(32),
+                  build: (pw.Context ctx) {
+                    return pw.Column(
+                      crossAxisAlignment: pw.CrossAxisAlignment.center,
+                      children: [
+                        if (photoImg != null)
+                          pw.Container(
+                            width: 90,
+                            height: 90,
+                            decoration: pw.BoxDecoration(
+                              shape: pw.BoxShape.circle,
+                              image: pw.DecorationImage(image: photoImg, fit: pw.BoxFit.cover),
+                            ),
+                          ),
+                        pw.SizedBox(height: 12),
+                        pw.Text(
+                          resume.fullName,
+                          style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold),
+                        ),
+                        pw.SizedBox(height: 4),
+                        pw.Text(
+                          resume.jobTitle,
+                          style: pw.TextStyle(fontSize: 14, color: PdfColor.fromHex('#1A73E8')),
+                        ),
+                        pw.SizedBox(height: 8),
+                        pw.Text(
+                          [resume.email, resume.phone].where((s) => s.isNotEmpty).join('  |  '),
+                          style: const pw.TextStyle(fontSize: 10),
+                        ),
+                        if (resume.address.isNotEmpty)
+                          pw.Text(resume.address, style: const pw.TextStyle(fontSize: 10)),
+                        pw.SizedBox(height: 16),
+                        pw.Divider(),
+                        if (resume.personalStatement.isNotEmpty) ...[
+                          pw.Align(
+                            alignment: pw.Alignment.centerLeft,
+                            child: pw.Text('Personal Statement', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                          ),
+                          pw.SizedBox(height: 4),
+                          pw.Align(
+                            alignment: pw.Alignment.centerLeft,
+                            child: pw.Text(resume.personalStatement, style: const pw.TextStyle(fontSize: 10)),
+                          ),
+                          pw.SizedBox(height: 12),
+                        ],
+                        if (resume.workExperiences.any((w) => w.company.isNotEmpty || w.role.isNotEmpty)) ...[
+                          pw.Align(
+                            alignment: pw.Alignment.centerLeft,
+                            child: pw.Text('Work Experience', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                          ),
+                          pw.SizedBox(height: 4),
+                          for (final w in resume.workExperiences)
+                            if (w.company.isNotEmpty || w.role.isNotEmpty)
+                              pw.Padding(
+                                padding: const pw.EdgeInsets.only(bottom: 8),
+                                child: pw.Column(
+                                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                  children: [
+                                    pw.Text('${w.role}${w.company.isNotEmpty ? ' – ${w.company}' : ''}',
+                                        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                                    if (w.dates.isNotEmpty) pw.Text(w.dates, style: const pw.TextStyle(fontSize: 9)),
+                                    if (w.description.isNotEmpty) pw.Text(w.description, style: const pw.TextStyle(fontSize: 10)),
+                                  ],
+                                ),
+                              ),
+                          pw.SizedBox(height: 8),
+                        ],
+                        if (resume.educations.any((e) => e.school.isNotEmpty || e.degree.isNotEmpty)) ...[
+                          pw.Align(
+                            alignment: pw.Alignment.centerLeft,
+                            child: pw.Text('Education', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                          ),
+                          pw.SizedBox(height: 4),
+                          for (final e in resume.educations)
+                            if (e.school.isNotEmpty || e.degree.isNotEmpty)
+                              pw.Padding(
+                                padding: const pw.EdgeInsets.only(bottom: 6),
+                                child: pw.Column(
+                                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                                  children: [
+                                    pw.Text('${e.degree}${e.school.isNotEmpty ? ' – ${e.school}' : ''}',
+                                        style: pw.TextStyle(fontSize: 11, fontWeight: pw.FontWeight.bold)),
+                                    if (e.dates.isNotEmpty) pw.Text(e.dates, style: const pw.TextStyle(fontSize: 9)),
+                                  ],
+                                ),
+                              ),
+                          pw.SizedBox(height: 8),
+                        ],
+                        if (resume.skills.isNotEmpty) ...[
+                          pw.Align(
+                            alignment: pw.Alignment.centerLeft,
+                            child: pw.Text('Skills', style: pw.TextStyle(fontSize: 12, fontWeight: pw.FontWeight.bold)),
+                          ),
+                          pw.SizedBox(height: 4),
+                          pw.Align(
+                            alignment: pw.Alignment.centerLeft,
+                            child: pw.Text(resume.skills, style: const pw.TextStyle(fontSize: 10)),
+                          ),
+                          pw.SizedBox(height: 12),
+                        ],
+                        pw.Align(
+                          alignment: pw.Alignment.centerLeft,
+                          child: pw.Text('References Available on Request', style: pw.TextStyle(fontSize: 10, fontStyle: pw.FontStyle.italic)),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              );
+
+              await Printing.layoutPdf(onLayout: (format) async => pdf.save());
+            }
+
+            @override
+            Widget build(BuildContext context) {
+              final loc = AppLocalizations(currentLocale);
+              return Scaffold(
+                appBar: AppBar(title: Text(resume.fullName)),
+                body: SafeArea(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      children: [
+                        if (resume.photoBase64 != null)
+                          CircleAvatar(
+                            radius: 55,
+                            backgroundImage: MemoryImage(base64Decode(resume.photoBase64!)),
+                          )
+                        else
+                          const CircleAvatar(
+                            radius: 55,
+                            backgroundColor: Color(0xFF0A2540),
+                            child: Icon(Icons.person, size: 55, color: Colors.white),
+                          ),
+                        const SizedBox(height: 12),
+                        Text(
+                          resume.fullName,
+                          style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Color(0xFF111111)),
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          resume.jobTitle,
+                          style: const TextStyle(fontSize: 16, color: Color(0xFF1A73E8)),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          [resume.email, resume.phone].where((s) => s.isNotEmpty).join('  |  '),
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                        if (resume.address.isNotEmpty)
+                          Text(resume.address, style: const TextStyle(fontSize: 13)),
+                        const SizedBox(height: 20),
+                        const Divider(),
+                        if (resume.personalStatement.isNotEmpty) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(loc.get('personalStatement'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0A2540))),
+                          ),
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(resume.personalStatement),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        if (resume.workExperiences.any((w) => w.company.isNotEmpty || w.role.isNotEmpty)) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(loc.get('workExperience'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0A2540))),
+                          ),
+                          const SizedBox(height: 6),
+                          for (final w in resume.workExperiences)
+                            if (w.company.isNotEmpty || w.role.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('${w.role}${w.company.isNotEmpty ? ' – ${w.company}' : ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                                    if (w.dates.isNotEmpty) Text(w.dates, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                                    if (w.description.isNotEmpty) Text(w.description),
+                                  ],
+                                ),
+                              ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (resume.educations.any((e) => e.school.isNotEmpty || e.degree.isNotEmpty)) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(loc.get('education'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0A2540))),
+                          ),
+                          const SizedBox(height: 6),
+                          for (final e in resume.educations)
+                            if (e.school.isNotEmpty || e.degree.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text('${e.degree}${e.school.isNotEmpty ? ' – ${e.school}' : ''}', style: const TextStyle(fontWeight: FontWeight.w600)),
+                                    if (e.dates.isNotEmpty) Text(e.dates, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+                                  ],
+                                ),
+                              ),
+                          const SizedBox(height: 12),
+                        ],
+                        if (resume.skills.isNotEmpty) ...[
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(loc.get('skills'), style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0A2540))),
+                          ),
+                          const SizedBox(height: 6),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(resume.skills),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        Align(
+                          alignment: Alignment.centerLeft,
+                          child: Text(loc.get('references'), style: const TextStyle(fontStyle: FontStyle.italic, fontSize: 13)),
+                        ),
+                        const SizedBox(height: 32),
+                        ElevatedButton.icon(
+                          onPressed: () => _downloadPdf(context),
+                          icon: const Icon(Icons.picture_as_pdf),
+                          label: Text(loc.get('downloadPdf')),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }
+          }
+
+          // ==================== SETTINGS SCREEN ====================
+          class SettingsScreen extends StatelessWidget {
+            final Function(Locale) onLocaleChanged;
+            final Locale currentLocale;
+            const SettingsScreen({super.key, required this.onLocaleChanged, required this.currentLocale});
+
+            @override
+            Widget build(BuildContext context) {
+              final loc = AppLocalizations(currentLocale);
+              return Scaffold(
+                appBar: AppBar(title: Text(loc.get('settings'))),
+                body: ListView(
+                  children: [
+                    ListTile(
+                      title: Text(loc.get('language')),
+                      trailing: DropdownButton<String>(
+                        value: currentLocale.languageCode,
+                        items: const [
+                          DropdownMenuItem(value: 'en', child: Text('English (UK)')),
+                          DropdownMenuItem(value: 'fr', child: Text('Français')),
+                          DropdownMenuItem(value: 'de', child: Text('Deutsch')),
+                          DropdownMenuItem(value: 'es', child: Text('Español')),
+                          DropdownMenuItem(value: 'it', child: Text('Italiano')),
+                        ],
+                        onChanged: (val) {
+                          if (val == null) return;
+                          Locale next;
+                          if (val == 'en') {
+                            next = const Locale('en', 'GB');
+                          } else {
+                            next = Locale(val);
+                          }
+                          onLocaleChanged(next);
+                          Navigator.pop(context);
+                        },
+                      ),
+                    ),
+                    const Divider(),
+                    ListTile(
+                      title: Text(loc.get('about')),
+                      onTap: () {
+                        showDialog(
+                          context: context,
+                          builder: (_) => AlertDialog(
+                            title: Text(loc.get('about')),
+                            content: Text(loc.get('aboutBody')),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(context),
+                                child: Text(loc.get('cancel')),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    ListTile(
+                      title: Text(loc.get('privacyPolicy')),
+                      onTap: () {
+                        showDialog(
+                          context: context,
+                          builder: (_) => AlertDialog(
+                            title: Text(loc.get('privacyPolicy')),
+                            content: SingleChildScrollView(child: Text(loc.get('privacyBody'))),
+                            actions: [
+                              TextButton(
+                                onPressed: () => Navigator.pop(context),
+                                child: Text(loc.get('cancel')),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ],
+                ),
+              );
+            }
+          }
+          MAIN
+
+      - name: Flutter pub get
+        run: flutter pub get
+
+      - name: Build APK
+        run: flutter build apk --release
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QuickResume-Android-APK
+          path: build/app/outputs/flutter-apk/app-release.apk
